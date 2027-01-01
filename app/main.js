@@ -3,6 +3,9 @@ const { app, BrowserWindow, ipcMain, session, desktopCapturer, screen, globalSho
 const path = require('path');
 const os = require('os');
 const { Controller, windowsBackend } = require('./input.js');
+const { Ports } = require('./upnp.js');
+const ports = new Ports();
+const DOWNLOAD = 'https://github.com/Chemistry7197/ReachOver/releases/latest/download/ReachOver-Setup.exe';
 
 const TEST = !app.isPackaged && process.env.REACHOVER_TEST;
 const HOTKEY = 'Control+Alt+X';
@@ -27,10 +30,11 @@ function backend() {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1040, height: 720, minWidth: 760, minHeight: 560, backgroundColor: '#1b1424', autoHideMenuBar: true,
+    show: false, width: 1040, height: 720, minWidth: 760, minHeight: 560, backgroundColor: '#1b1424', autoHideMenuBar: true,
     icon: path.join(__dirname, 'icon.ico'), title: 'Reach Over',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false, sandbox: true, contextIsolation: true },
   });
+  win.once('ready-to-show', () => win.show());
   win.removeMenu();
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) e.preventDefault(); });
@@ -56,9 +60,9 @@ app.whenReady().then(() => {
     try { cb(!s ? {} : process.platform === 'win32' && req.audioRequested ? { video: s, audio: 'loopback' } : { video: s }); } catch { /* Seite bekommt eine Absage */ }
   });
 
-  handle('sources', async () => {
+  handle('sources', async (pics) => {
     const own = win.getMediaSourceId().split(':')[1];
-    const all = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false });
+    const all = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: pics ? { width: 320, height: 180 } : { width: 0, height: 0 }, fetchWindowIcons: false });
     known.clear(); for (const s of all) known.set(s.id, { id: s.id, name: s.name });
     const screens = all.filter((s) => s.id.startsWith('screen')).length;
     return all.filter((s) => s.id.split(':')[1] !== own || s.id.startsWith('screen')).map((s, i) => ({
@@ -89,6 +93,10 @@ app.whenReady().then(() => {
   handle('stop', stopSharing);
   handle('attention', () => { win.restore(); win.show(); win.setAlwaysOnTop(true); win.focus(); win.flashFrame(true); clearTimeout(topTimer); topTimer = setTimeout(() => win.setAlwaysOnTop(false), 1500); });
   handle('copy', (t) => clipboard.writeText(String(t).slice(0, 200)));
+  handle('openPort', (ip, port) => ports.add(String(ip), Number(port)));
+  handle('closePorts', () => ports.clear());
+  handle('version', () => app.getVersion());
+  handle('update', () => shell.openExternal(DOWNLOAD));
   handle('hotkey', () => globalShortcut.isRegistered(HOTKEY));
   handle('boost', () => { // Kodieren soll nicht ruckeln, wenn das Spiel alles auslastet
     for (const p of app.getAppMetrics()) { try { os.setPriority(p.pid, os.constants.priority.PRIORITY_HIGH); } catch { /* egal */ } }
@@ -100,6 +108,12 @@ app.whenReady().then(() => {
 
   createWindow();
   globalShortcut.register(HOTKEY, () => { stopSharing(); win?.webContents.send('panic'); });
+});
+let cleaned = false;
+app.on('before-quit', (e) => { // Router-Freigaben zurücknehmen, höchstens 1,5 s warten
+  if (cleaned || !ports.open.size) return;
+  e.preventDefault(); cleaned = true;
+  Promise.race([ports.clear(), new Promise((r) => setTimeout(r, 1500))]).then(() => app.quit());
 });
 app.on('will-quit', () => { ctl?.release(); globalShortcut.unregisterAll(); });
 app.on('window-all-closed', () => app.quit());

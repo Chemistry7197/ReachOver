@@ -17,7 +17,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:14px}dd{te
 .foot{margin-top:auto;font-size:13px}kbd{background:var(--bg);border-radius:5px;padding:2px 6px;font:inherit;white-space:nowrap}
 @media(max-width:860px){main{grid-template-columns:1fr 290px}}
 </style></head><body>
-<header><svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M3 29h12c5 0 6-9 11-9" fill="none" stroke="#ffb27a" stroke-width="6" stroke-linecap="round"/><path d="M37 11H27" fill="none" stroke="#8fe0b4" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="20" r="4" fill="#f6eee9"/></svg><h1>Reach Over</h1><span class="sp"></span><button id="join">Bei jemandem mitspielen</button></header>
+<header><svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M3 29h12c5 0 6-9 11-9" fill="none" stroke="#ffb27a" stroke-width="6" stroke-linecap="round"/><path d="M37 11H27" fill="none" stroke="#8fe0b4" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="20" r="4" fill="#f6eee9"/></svg><h1>Reach Over</h1><span class="sp"></span><button class="main" id="update" hidden></button><button id="join">Bei jemandem mitspielen</button></header>
 <main>
 <section class="left"><div class="row"><h2>Was willst du weitergeben?</h2><button id="reload">Neu laden</button></div><div id="list"></div></section>
 <aside>
@@ -26,6 +26,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:14px}dd{te
     <label>Qualität<select id="quality"><option value="720">Schnell: 720p, für WLAN</option><option value="1080" selected>Ausgewogen: 1080p</option><option value="1440">Scharf: 1440p, schnelles Internet</option></select></label>
     <label class="sw"><input type="checkbox" id="audio" checked>PC-Ton mitschicken</label>
     <button class="main" id="start" disabled>Weitergeben</button>
+    <details id="relay"><summary>Keine Verbindung möglich?</summary><div style="display:grid;gap:10px;padding-top:10px"><p class="dim">Trag hier einen eigenen Ausweichserver (TURN) ein. Es reicht, wenn einer von euch das macht.</p><label>Adresse<input name="url" placeholder="turn:beispiel.de:3478" spellcheck="false"></label><label>Benutzer<input name="user" autocomplete="off" spellcheck="false"></label><label>Kennwort<input name="pass" type="password" autocomplete="off"></label></div></details>
   </div>
   <div id="live" style="display:grid;gap:16px" hidden>
     <div><p class="dim">Dein Code</p><div class="code" id="code"></div></div>

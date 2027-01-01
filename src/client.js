@@ -1,9 +1,9 @@
-import { Peer } from 'peerjs';
-import { PREFIX, ICE, cleanCode, prettyCode, peerOptions, packMove } from './shared.js';
+import { Signal, randomId } from './signal.js';
+import { cleanCode, prettyCode, localPort, rtcConfig, relayForm, batcher, ways, packMove } from './shared.js';
 const $ = (id) => document.getElementById(id);
 const video = $('video'), stage = $('stage');
 const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;
-let peer, conn, pc, ctl, mv, timer, done = true, rtt = 0, encMs = 0, prev;
+let sig, wait, pc, ctl, mv, timer, done = true, rtt = 0, encMs = 0, prev;
 let mode = 'game'; // game = Maus gefangen, pointer = freier Zeiger
 let hostState = 'ok';
 
@@ -23,27 +23,39 @@ $('form').onsubmit = (e) => {
   if (code.length !== 8) return msg('Der Code hat 8 Zeichen.', true);
   store.set('ro-name', name); $('go').disabled = true; done = false; msg('Suche deinen Freund …');
   video.play().catch(() => {}); // Klick nutzen, damit später Ton abgespielt werden darf
-  const p = (peer = new Peer(peerOptions()));
-  const wait = setTimeout(() => end('Keine Antwort. Stimmt der Code und läuft Reach Over bei deinem Freund?'), 20000);
-  p.on('error', (er) => { clearTimeout(wait); if (!pc) end(er.type === 'peer-unavailable' ? 'Diesen Code gibt es nicht. Ist die Weitergabe bei deinem Freund an?' : 'Keine Verbindung zur Vermittlung. Prüfe dein Internet.'); });
-  p.on('open', () => {
-    conn = p.connect(PREFIX + code, { reliable: true });
-    conn.on('open', () => { clearTimeout(wait); conn.send({ t: 'hello', name }); msg('Dein Freund muss jetzt auf „Erlauben“ klicken …'); });
-    conn.on('data', onSignal);
-    conn.on('close', () => { clearTimeout(wait); if (!pc || pc.connectionState !== 'connected') end('Die Verbindung wurde beendet.'); });
-  });
+  answered = false; window.reachT0 = performance.now();
+  const s = (sig = new Signal(code, randomId(), { local: localPort(), onMessage: (from, m) => { if (sig === s && from === 'host') onSignal(m); }, onState: (n) => { if (sig === s && n && !answered) { s.send('host', { t: 'hello', name }); } } }));
+  wait = setTimeout(() => end(s.up ? 'Dein Freund antwortet nicht. Läuft bei ihm Reach Over 1.1 oder neuer, und steht da „Bereit“?' : 'Keine Verbindung zur Vermittlung. Prüfe dein Internet.'), 15000);
 };
+relayForm($('relay'));
 
-const queue = []; let ready = false;
+const queue = []; let ready = false, answered = false;
 async function onSignal(m) {
   if (done || !m) return;
+  if (m.t === 'wait') { answered = true; clearTimeout(wait); wait = setTimeout(() => end('Dein Freund hat nicht geantwortet.'), 180000); return pc ? 0 : msg('Gefunden. Dein Freund muss jetzt auf „Erlauben“ klicken …'); }
   if (m.t === 'busy') return end('Da spielt gerade schon jemand mit.');
   if (m.t === 'denied') return end('Dein Freund hat abgelehnt.');
   if (m.t === 'bye') return end('Dein Freund hat die Weitergabe beendet.');
-  if (m.t === 'ice' && m.c) { if (ready) pc.addIceCandidate(m.c).catch(() => {}); else queue.push(m.c); return; }
-  if (m.t !== 'offer' || pc) return;
+  if (m.t === 'fail') return noWay();
+  if (m.t === 'ice' && Array.isArray(m.c)) { for (const c of m.c) { if (ready) pc.addIceCandidate(c).catch(() => {}); else queue.push(c); } return; }
+  if (m.t !== 'offer') return;
+  answered = true; clearTimeout(wait);
+  if (!pc) build();
+  const c = pc;
+  try {
+    await c.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+    await c.setLocalDescription();
+    sig.send('host', { t: 'answer', sdp: c.localDescription.sdp.replace(/(a=fmtp:\d+ minptime=10[^\r\n]*)/g, '$1;stereo=1') });
+    ready = true; for (const i of queue.splice(0)) c.addIceCandidate(i).catch(() => {});
+  } catch (e) { console.error(e); if (pc === c && c.connectionState === 'new') end('Dein Browser konnte das Bild nicht aufbauen. Probier Chrome oder Edge.'); }
+}
+async function noWay() {
+  const w = pc ? await ways(pc) : '';
+  end(`Gefunden und erlaubt, aber eure Netze lassen keine Direktverbindung zu. Schaltet VPNs aus oder probiert ein anderes Netz. (${w})`);
+}
+function build() {
   msg('Erlaubt. Bild wird aufgebaut …');
-  const c = (pc = new RTCPeerConnection(ICE));
+  const c = (pc = new RTCPeerConnection(rtcConfig()));
   const stream = new MediaStream();
   c.ontrack = (e) => {
     // So wenig puffern wie möglich
@@ -53,22 +65,14 @@ async function onSignal(m) {
     play();
   };
   c.ondatachannel = (e) => { if (e.channel.label === 'move') mv = e.channel; else { ctl = e.channel; ctl.onmessage = onCtl; } };
-  c.onicecandidate = (e) => { if (e.candidate) conn.send({ t: 'ice', c: e.candidate.toJSON() }); };
-  let lost;
+  const push = batcher((l) => sig?.send('host', { t: 'ice', c: l }));
+  c.onicecandidate = (e) => { if (e.candidate) push(e.candidate.toJSON()); };
+  let lost = setTimeout(() => { if (pc === c && c.connectionState !== 'connected') noWay(); }, 30000);
   c.onconnectionstatechange = () => {
     if (pc !== c) return;
-    clearTimeout(lost);
-    if (c.connectionState === 'connected') { show(); hint(); }
-    if (c.connectionState === 'disconnected') { info('Verbindung wackelt …'); lost = setTimeout(() => end('Verbindung verloren.'), 8000); }
-    if (c.connectionState === 'failed') end('Es kam keine Verbindung zustande. Oft hilft ein anderes Netz oder kein VPN.');
+    if (c.connectionState === 'connected') { clearTimeout(lost); window.reachConnectMs = performance.now() - window.reachT0; show(); hint(); }
+    if (c.connectionState === 'disconnected') { clearTimeout(lost); info('Verbindung wackelt, suche neuen Weg …'); lost = setTimeout(() => end('Verbindung verloren.'), 25000); }
   };
-  try {
-    await c.setRemoteDescription({ type: 'offer', sdp: m.sdp });
-    await c.setLocalDescription();
-    const sdp = c.localDescription.sdp.replace(/(a=fmtp:\d+ minptime=10[^\r\n]*)/g, '$1;stereo=1');
-    conn.send({ t: 'answer', sdp });
-    ready = true; for (const i of queue.splice(0)) await c.addIceCandidate(i);
-  } catch (e) { console.error(e); end('Dein Browser konnte das Bild nicht aufbauen. Probier Chrome oder Edge.'); }
 }
 async function play() {
   try { await video.play(); } catch (e) { if (e.name === 'NotAllowedError') info('Tippe ins Bild, um zu starten.'); }
@@ -97,8 +101,9 @@ function show() {
 function end(text) {
   if (done) return; done = true;
   clearInterval(timer); releaseAll();
-  const [a, b, c] = [pc, conn, peer]; pc = conn = peer = ctl = mv = null; ready = false; queue.length = 0; prev = null; hostState = 'ok';
-  setTimeout(() => { a?.close(); b?.close(); c?.destroy(); }, 50);
+  clearTimeout(wait); const a = pc, s = sig; pc = sig = ctl = mv = null;
+  s?.send('host', { t: 'bye' }); s?.close(); ready = false; queue.length = 0; prev = null; hostState = 'ok';
+  setTimeout(() => a?.close(), 50);
   video.srcObject = null; if (document.pointerLockElement) document.exitPointerLock(); if (document.fullscreenElement) document.exitFullscreen();
   stage.hidden = true; $('joinview').hidden = false; $('go').disabled = false; info(''); msg(text, true);
 }

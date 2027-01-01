@@ -4,20 +4,9 @@ on:
   workflow_dispatch:
 permissions: { contents: read }
 jobs:
-  seite:
-    runs-on: ubuntu-latest
-    permissions: { contents: read, pages: write, id-token: write }
-    environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/upload-pages-artifact@v3
-        with: { path: web }
-      - id: d
-        uses: actions/deploy-pages@v4
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
-    permissions: { contents: write }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,15 +15,44 @@ jobs:
       - run: npm test
       - run: npm run dist
       - run: npx playwright-core install chromium-headless-shell
-      - name: Fertige EXE auf Windows testen
+      - name: Fertige App auf Windows testen
         run: node test/windows.mjs
         timeout-minutes: 6
       - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: bilder, path: shots, if-no-files-found: ignore }
-      - name: Veröffentlichen, wenn die Version neu ist
-        shell: bash
+        with: { name: app, path: dist/ReachOver-Setup.exe }
+  internet:
+    needs: windows
+    strategy: { matrix: { include: [{ rolle: host, os: windows-latest }, { rolle: gast, os: ubuntu-latest }] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm i --no-save --ignore-scripts playwright-core@1 && npx playwright-core install --with-deps chromium-headless-shell
+        if: matrix.rolle == 'gast'
+      - run: npm i --no-save --ignore-scripts playwright-core@1
+        if: matrix.rolle == 'host'
+      - uses: actions/download-artifact@v4
+        if: matrix.rolle == 'host'
+        with: { name: app }
+      - name: Test übers Internet
+        run: node test/internet.mjs ${{ matrix.rolle }} ${{ github.run_id }}
+  veroeffentlichen:
+    needs: internet
+    runs-on: ubuntu-latest
+    permissions: { contents: write, pages: write, id-token: write }
+    environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: app }
+      - name: Download, wenn die Version neu ist
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           v="v$(node -p "require('./package.json').version")"
-          gh release view "$v" >/dev/null 2>&1 || gh release create "$v" dist/ReachOver.exe --target "$GITHUB_SHA" --title "Reach Over $v" --notes "Windows-App, läuft ohne Installation und ohne Admin-Rechte. Die Datei ist nicht signiert, deshalb kann Windows beim ersten Start warnen."
+          gh release view "$v" >/dev/null 2>&1 || gh release create "$v" ReachOver-Setup.exe --target "$GITHUB_SHA" --title "Reach Over $v" --notes "ReachOver-Setup.exe installiert sich einmal in Sekunden, ohne Admin-Rechte. Die Datei ist nicht signiert, deshalb kann Windows beim ersten Start warnen."
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: web }
+      - id: d
+        uses: actions/deploy-pages@v4

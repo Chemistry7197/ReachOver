@@ -21,7 +21,7 @@ try:
       g.fill('#code',cd);g.fill('#name',n);g.click('#go') if not k_touch else g.tap('#go')
     k_touch=False
     g=guest(viewport={'width':1280,'height':720});g.screenshot(path='/tmp/g1.png')
-    join(g,'AAAA-2222');g.wait_for_function("document.getElementById('msg').className=='err'",timeout=15000);print('falscher Code:',g.inner_text('#msg'))
+    join(g,'AAAA-2222');g.wait_for_function("document.getElementById('msg').className=='err'",timeout=20000);print('falscher Code:',g.inner_text('#msg'))
     join(g,code);h.wait_for_selector('#ask:not([hidden])');h.screenshot(path='/tmp/h2.png')
     h.click('#no');g.wait_for_function("document.getElementById('msg').textContent.includes('abgelehnt')");print('ablehnen ok')
     join(g,code);h.wait_for_selector('#ask:not([hidden])');h.click('#yes')
@@ -34,7 +34,7 @@ try:
       const W=v.videoWidth,H=v.videoHeight;
       const f=()=>{const now=Date.now()%65536;x.drawImage(v,0,0,1280,720);let t=0,ok=true;for(let i=0;i<16;i++){const p=x.getImageData(i*80+40,350,1,1).data[0];if(p>70&&p<185)ok=false;if(p>127)t|=1<<i}
       if(ok)o.push((now-t+65536)%65536);if(o.length<200)v.requestVideoFrameCallback(f);else{o.sort((a,b)=>a-b);res({median:o[100],p95:o[190],W,H})}};v.requestVideoFrameCallback(f);setTimeout(()=>res({n:o.length,o:o.slice(0,20),W,H}),20000)})""")
-    print('Bild-Verzögerung ms',lat);print(json.dumps(g.evaluate('window.reachStats')))
+    print('Verbunden nach ms',g.evaluate('window.reachConnectMs'));print('Bild-Verzögerung ms',lat);print(json.dumps(g.evaluate('window.reachStats')))
     g.screenshot(path='/tmp/g2.png')
     # Eingaben
     def inputs(): log.flush();return [bytes.fromhex(l.split()[1]) for l in open('/tmp/el.log') if l.startswith('INPUT ')]

@@ -1,7 +1,7 @@
 {
   "name": "reach-over",
   "productName": "Reach Over",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Gib dein Spiel an einen Freund weiter",
   "author": "Chemistry7197",
   "private": true,
@@ -30,22 +30,26 @@
       "de",
       "en-US"
     ],
-    "compression": "maximum",
+    "compression": "normal",
     "npmRebuild": false,
     "afterPack": "./after-pack.cjs",
     "win": {
       "target": [
-        "portable"
+        "nsis"
       ],
       "signAndEditExecutable": false,
       "icon": "app/icon.ico"
     },
-    "portable": {
-      "artifactName": "ReachOver.exe",
-      "requestExecutionLevel": "user",
-      "unpackDirName": "ReachOver"
-    },
-    "publish": null
+    "publish": null,
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "ReachOver-Setup.exe",
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Reach Over",
+      "differentialPackage": false
+    }
   },
   "dependencies": {
     "koffi": "3.6.0"
@@ -57,7 +61,6 @@
     "electron": "45.8.3",
     "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
-    "peerjs": "1.5.5",
     "peer": "1.0.2",
     "resedit": "3.1.1",
     "playwright-core": "^1.50.0"

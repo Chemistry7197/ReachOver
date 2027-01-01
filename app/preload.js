@@ -5,6 +5,7 @@ if (/\/host\.html(#|$)/.test(location.href)) {
   contextBridge.exposeInMainWorld('reach', {
     sources: call('sources'), select: call('select'), control: call('control'), stop: call('stop'),
     attention: call('attention'), copy: call('copy'), hotkey: call('hotkey'), boost: call('boost'),
+    openPort: call('openPort'), closePorts: call('closePorts'), version: call('version'), update: call('update'),
     input: (m) => ipcRenderer.send('input', m),
     onPanic: (f) => ipcRenderer.on('panic', () => f()),
     onControlState: (f) => ipcRenderer.on('control-state', (_e, s, d) => f(s, d)),

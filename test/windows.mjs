@@ -14,8 +14,18 @@ try {
   const game = await chromium.launch({ channel: 'msedge', headless: false, args: ['--window-size=900,600', '--window-position=40,40'] });
   const gp = await (await game.newContext({ viewport: null })).newPage();
   await gp.setContent(`<title>TESTSPIEL</title><body style="background:#246;height:100vh;margin:0"><script>window.log=[];for(const t of ['keydown','keyup','mousedown','mousemove'])addEventListener(t,e=>log.push([t,e.code||e.button,e.movementX,e.movementY,e.isTrusted]));let n=0;setInterval(()=>document.body.style.background='hsl('+(n+=3)+' 60% 40%)',16)</script>`);
-  const t0 = Date.now();
-  run(path.resolve(process.argv[2] || 'dist/ReachOver.exe'), ['--remote-debugging-port=9444']);
+  // Installieren wie ein Nutzer, dann Startzeit messen
+  let t0 = Date.now();
+  execFileSync(path.resolve('dist/ReachOver-Setup.exe'), ['/S']); console.log('Installiert in', Date.now() - t0, 'ms');
+  const exe = path.join(process.env.LOCALAPPDATA, 'Programs', 'reach-over', 'Reach Over.exe');
+  for (const n of ['erster', 'zweiter']) {
+    t0 = Date.now(); const k = run(exe, ['--remote-debugging-port=9445']);
+    await until('Start', async () => (await (await fetch('http://127.0.0.1:9445/json')).json()).some((x) => x.title === 'Reach Over' && x.url.includes('host.html')), 90000);
+    const c = await chromium.connectOverCDP('http://127.0.0.1:9445'); await c.contexts()[0].pages()[0].waitForSelector('.src');
+    console.log(n, 'Start bis bedienbar:', Date.now() - t0, 'ms'); await c.close(); k.kill(); await sleep(2500);
+  }
+  t0 = Date.now();
+  run(exe, ['--remote-debugging-port=9444']);
   const cdp = await until('App-Start', () => chromium.connectOverCDP('http://127.0.0.1:9444'), 90000);
   host = await until('App-Fenster', () => cdp.contexts()[0].pages().find((p) => p.url().includes('host.html')));
   console.log('App offen nach', Date.now() - t0, 'ms');
@@ -34,7 +44,7 @@ try {
   await host.waitForSelector('#ask:not([hidden])'); await host.click('#yes');
   await g.waitForSelector('#stage:not([hidden])', { timeout: 30000 });
   await until('Bild', () => g.evaluate(() => document.getElementById('video').videoWidth > 0 && window.reachStats?.fps > 5));
-  console.log('Ton-Spuren', await g.evaluate(() => document.getElementById('video').srcObject.getAudioTracks().length));
+  console.log('Verbunden nach', Math.round(await g.evaluate(() => window.reachConnectMs)), 'ms (mit Erlauben)'); console.log('Ton-Spuren', await g.evaluate(() => document.getElementById('video').srcObject.getAudioTracks().length));
   await sleep(1500); await gp.evaluate(() => { log.length = 0; }); console.log('Eingaben ab', Date.now() - t0);
   await g.mouse.move(640, 360); await g.mouse.down(); await g.mouse.up(); await sleep(800);
   for (let i = 1; i <= 20; i++) await g.mouse.move(640 + i * 3, 360 + i);

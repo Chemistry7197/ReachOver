@@ -10,4 +10,5 @@ for (const name of ['host', 'client']) {
 }
 fs.mkdirSync('web', { recursive: true });
 fs.copyFileSync('app/client.html', 'web/index.html');
+fs.writeFileSync('web/version.json', JSON.stringify({ version: JSON.parse(fs.readFileSync('package.json', 'utf8')).version }) + '\n');
 console.log('fertig');

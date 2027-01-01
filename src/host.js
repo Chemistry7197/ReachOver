@@ -1,18 +1,21 @@
-import { Peer } from 'peerjs';
-import { PREFIX, ICE, newCode, prettyCode, peerOptions, MoveReader, preferH264, tuneSdp } from './shared.js';
+import { Signal } from './signal.js';
+import { newCode, prettyCode, localPort, rtcConfig, relayForm, batcher, ways, MoveReader, preferH264, tuneSdp } from './shared.js';
 const $ = (id) => document.getElementById(id);
 const api = window.reach;
 const SITE = 'https://chemistry7197.github.io/ReachOver/';
 const RATE = { 720: 10e6, 1080: 22e6, 1440: 40e6 };
-let sources = [], chosen = null, peer = null, stream = null, code = '', pending = null, guest = null;
+let sources = [], chosen = null, sig = null, stream = null, code = '', pending = null, guest = null;
 
 const say = (t) => { $('status').textContent = t; };
 const fail = (t) => { $('error').textContent = t || ''; };
 
 async function loadSources() {
   $('reload').disabled = true;
-  try { sources = await api.sources(); } catch (e) { fail('Fenster konnten nicht geladen werden.'); sources = []; }
+  try { if (!$('list').children.length) { sources = await api.sources(false); draw(); } sources = await api.sources(true); } catch (e) { fail('Fenster konnten nicht geladen werden.'); sources = []; }
   $('reload').disabled = false;
+  draw();
+}
+function draw() {
   if (chosen && !sources.some((s) => s.id === chosen.id)) chosen = null;
   const order = (s) => (s.kind === 'screen' ? 0 : 1);
   $('list').replaceChildren(...sources.sort((a, b) => order(a) - order(b)).map((s) => {
@@ -58,53 +61,50 @@ async function start() {
   const a = stream.getAudioTracks()[0]; if (a) a.contentHint = 'music';
   $('setup').hidden = true; $('live').hidden = false; $('list').inert = true; $('reload').disabled = true;
   api.boost();
-  openPeer();
+  openSignal();
 }
 
-function openPeer() {
-  code = newCode(); $('code').textContent = prettyCode(code); say('Verbinde mit der Vermittlung …');
-  const p = (peer = new Peer(PREFIX + code, peerOptions()));
-  p.on('open', () => { if (!guest) say('Bereit. Schick deinem Freund den Link oder den Code.'); });
-  p.on('connection', onKnock);
-  p.on('disconnected', () => { if (peer === p && !p.destroyed) { if (!guest) say('Vermittlung weg, versuche es erneut …'); setTimeout(() => { if (peer === p && !p.destroyed && p.disconnected) p.reconnect(); }, 2000); } });
-  p.on('error', (e) => {
-    if (peer !== p) return;
-    if (e.type === 'unavailable-id') { p.destroy(); openPeer(); }
-    else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) { if (!guest) say('Keine Verbindung zur Vermittlung. Prüfe dein Internet.'); }
-  });
+function openSignal() {
+  code = (/testcode=([2-9A-HJ-NP-Z]{8})/.exec(location.hash) || [])[1] || newCode(); // testcode: nur für automatische Tests
+  $('code').textContent = prettyCode(code); say('Verbinde mit der Vermittlung …');
+  const s = (sig = new Signal(code, 'host', {
+    local: localPort(), onMessage: (from, m) => { if (sig === s) onSignal(from, m); },
+    onState: (n) => { if (sig === s && !guest && !pending) say(n ? READY : 'Keine Verbindung zur Vermittlung. Prüfe dein Internet.'); },
+  }));
 }
+const READY = 'Bereit. Schick deinem Freund den Link oder den Code.';
 
-function onKnock(conn) {
-  const hello = setTimeout(() => conn.close(), 10000);
-  conn.on('data', (m) => {
-    if (!m || typeof m !== 'object') return;
-    if (m.t === 'hello' && !conn.seen) {
-      conn.seen = true; clearTimeout(hello);
-      if (guest || pending) { conn.send({ t: 'busy' }); setTimeout(() => conn.close(), 500); return; }
-      pending = conn;
-      $('who').textContent = String(m.name || '').trim().slice(0, 24) || 'Jemand';
-      $('ask').hidden = false; $('yes').focus(); say('');
-      api.attention();
-    } else if (guest?.conn === conn) guest.signal(m);
-  });
-  conn.on('close', () => { clearTimeout(hello); if (pending === conn) closeAsk(); if (guest?.conn === conn && guest.pc.connectionState !== 'connected') dropGuest('Dein Freund ist weg.'); });
-  conn.on('error', () => {});
+function onSignal(from, m) {
+  if (m.t === 'hello') {
+    if (guest?.from === from || pending?.from === from) return;
+    if (guest || pending) return sig.send(from, { t: 'busy' });
+    pending = { from, timer: setTimeout(closeAsk, 180000) };
+    sig.send(from, { t: 'wait' });
+    $('who').textContent = String(m.name || '').trim().slice(0, 24) || 'Jemand';
+    $('ask').hidden = false; $('yes').focus(); say('');
+    api.attention();
+  } else if (m.t === 'bye') {
+    if (pending?.from === from) closeAsk();
+    if (guest?.from === from) dropGuest('Dein Freund ist weg.');
+  } else if (guest?.from === from) guest.signal(m);
 }
-function closeAsk() { pending = null; $('ask').hidden = true; if (!guest) say('Bereit. Schick deinem Freund den Link oder den Code.'); }
+function closeAsk() { clearTimeout(pending?.timer); pending = null; $('ask').hidden = true; if (!guest) say(READY); }
 
 async function accept() {
-  const conn = pending; if (!conn) return;
-  const name = $('who').textContent;
-  pending = null; $('ask').hidden = true;
-  const pc = new RTCPeerConnection(ICE);
-  const queue = []; let ready = false;
-  const g = (guest = { conn, pc, name, prev: null });
+  if (!pending) return;
+  const { from, timer } = pending, name = $('who').textContent;
+  clearTimeout(timer); pending = null; $('ask').hidden = true;
+  const pc = new RTCPeerConnection(rtcConfig());
+  const queue = []; let ready = false, was = false, restarts = 0;
+  const g = (guest = { from, pc, name, prev: null, tell: (m) => sig?.send(from, m) });
+  const add = (c) => pc.addIceCandidate(c).catch(() => {});
+  const offer = async (restart) => { await pc.setLocalDescription(restart ? await pc.createOffer({ iceRestart: true }) : undefined); g.tell({ t: 'offer', sdp: pc.localDescription.sdp }); };
   g.signal = async (m) => {
     try {
-      if (m.t === 'answer' && !ready) {
+      if (m.t === 'answer' && pc.signalingState === 'have-local-offer') {
         await pc.setRemoteDescription({ type: 'answer', sdp: tuneSdp(String(m.sdp), 8000) });
-        ready = true; for (const c of queue) await pc.addIceCandidate(c);
-      } else if (m.t === 'ice' && m.c) { if (ready) await pc.addIceCandidate(m.c); else if (queue.length < 100) queue.push(m.c); }
+        ready = true; for (const c of queue.splice(0)) await add(c);
+      } else if (m.t === 'ice' && Array.isArray(m.c)) for (const c of m.c.slice(0, 60)) { if (ready) await add(c); else if (queue.length < 200) queue.push(c); }
     } catch (e) { console.error(e); }
   };
   // Tasten zuverlässig, Bewegung ohne Warten auf verlorene Pakete.
@@ -120,14 +120,30 @@ async function accept() {
     if (m.t === 'ping') return ctl.send(JSON.stringify({ t: 'pong', at: m.at }));
     if (may() && ['key', 'btn', 'wheel', 'abs', 'release'].includes(m.t)) api.input(m);
   };
-  pc.onicecandidate = (e) => { if (e.candidate) conn.send({ t: 'ice', c: e.candidate.toJSON() }); };
-  let lost;
+  const push = batcher((c) => g.tell({ t: 'ice', c }));
+  pc.onicecandidate = (e) => {
+    const c = e.candidate; if (!c) return;
+    push(c.toJSON());
+    // Router bitten, genau diesen Anschluss durchzulassen. Hilft, wenn der Gast z. B. im Mobilfunk ist.
+    if (c.type === 'host' && c.protocol === 'udp' && /^\d+\.\d+\.\d+\.\d+$/.test(c.address || '')) api.openPort(c.address, c.port).then((ip) => {
+      if (ip && guest === g) push({ candidate: `candidate:77 1 udp 1677729535 ${ip} ${c.port} typ srflx raddr ${c.address} rport ${c.port}`, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex });
+    }).catch(() => {});
+  };
+  // Bei Aussetzern neuen Weg suchen statt gleich aufzugeben
+  let lost = 0, retry;
+  const t0 = Date.now();
+  const giveUp = async (text) => { if (guest === g) { const w = await ways(pc); dropGuest(text + ' (' + w + ')', w); } };
+  const again = () => { if (guest === g && pc.connectionState !== 'connected' && restarts < 4) { restarts++; offer(true).catch(console.error); retry = setTimeout(again, 5000); } };
+  g.timer2 = setInterval(() => {
+    if (pc.connectionState === 'connected') return;
+    if (was ? Date.now() - lost > 20000 : Date.now() - t0 > 25000) giveUp(was ? 'Verbindung verloren.' : 'Keine Direktverbindung möglich.');
+  }, 500);
   pc.onconnectionstatechange = () => {
     if (guest !== g) return;
-    clearTimeout(lost);
-    if (pc.connectionState === 'connected') { say(name + ' ist dabei.'); $('guest').hidden = false; api.control($('ctl').checked); }
-    if (pc.connectionState === 'disconnected') { api.input({ t: 'release' }); say('Verbindung wackelt …'); lost = setTimeout(() => dropGuest('Verbindung verloren.'), 8000); }
-    if (pc.connectionState === 'failed') dropGuest('Es kam keine Verbindung zustande. Oft hilft ein anderes Netz oder kein VPN.');
+    const st = pc.connectionState;
+    if (st === 'connected') { clearTimeout(retry); restarts = 0; was = true; say(name + ' ist dabei.'); $('guest').hidden = false; api.control($('ctl').checked); }
+    if (st === 'disconnected') { lost = Date.now(); api.input({ t: 'release' }); say('Verbindung wackelt, suche neuen Weg …'); clearTimeout(retry); retry = setTimeout(again, 1000); }
+    if (st === 'failed') { lost ||= Date.now(); clearTimeout(retry); again(); }
   };
   const height = +$('quality').value, v = stream.getVideoTracks()[0];
   const tv = pc.addTransceiver(v, { direction: 'sendonly', streams: [stream], sendEncodings: [{ maxBitrate: RATE[height], maxFramerate: 60, priority: 'high', networkPriority: 'high', scaleResolutionDownBy: Math.max(1, (v.getSettings().height || height) / height) }] });
@@ -137,10 +153,8 @@ async function accept() {
   const par = tv.sender.getParameters(); par.degradationPreference = 'maintain-framerate';
   tv.sender.setParameters(par).catch(() => {});
   say('Verbinde mit ' + name + ' …');
-  await pc.setLocalDescription();
-  conn.send({ t: 'offer', sdp: pc.localDescription.sdp });
+  await offer();
   g.timer = setInterval(() => stats(g), 1000);
-  g.giveUp = setTimeout(() => { if (guest === g && pc.connectionState !== 'connected') dropGuest('Es kam keine Verbindung zustande. Oft hilft ein anderes Netz oder kein VPN.'); }, 25000);
 }
 
 let ctlState = 'off';
@@ -173,16 +187,16 @@ async function stats(g) {
   if (g.ctl.readyState === 'open') g.ctl.send(JSON.stringify({ t: 'enc', ms: encMs }));
 }
 
-function dropGuest(msg) {
+function dropGuest(msg, why) {
   const g = guest; if (!g) return;
-  guest = null; clearInterval(g.timer); clearTimeout(g.giveUp); api.control(false);
-  try { g.conn.send({ t: 'bye' }); } catch { /* schon zu */ }
-  g.pc.close(); setTimeout(() => g.conn.close(), 300);
+  guest = null; clearInterval(g.timer); clearInterval(g.timer2); api.control(false); api.closePorts();
+  g.tell(why ? { t: 'fail', why } : { t: 'bye' });
+  g.pc.close();
   $('guest').hidden = true; say((msg ? msg + ' ' : '') + 'Der Code gilt weiter.');
 }
 function stop() {
-  dropGuest(); if (pending) { pending.close(); closeAsk(); }
-  const p = peer; peer = null; setTimeout(() => p?.destroy(), 400);
+  dropGuest(); if (pending) { sig.send(pending.from, { t: 'bye' }); closeAsk(); }
+  sig?.close(); sig = null;
   stream?.getTracks().forEach((t) => { t.onended = null; t.stop(); }); stream = null;
   api.stop();
   $('setup').hidden = false; $('live').hidden = true; $('list').inert = false; $('reload').disabled = false; fail(); loadSources();
@@ -190,7 +204,7 @@ function stop() {
 
 $('reload').onclick = loadSources; $('start').onclick = start; $('end').onclick = stop;
 $('yes').onclick = accept;
-$('no').onclick = () => { const c = pending; c?.send({ t: 'denied' }); setTimeout(() => c?.close(), 500); closeAsk(); };
+$('no').onclick = () => { if (pending) sig.send(pending.from, { t: 'denied' }); closeAsk(); };
 $('kick').onclick = () => dropGuest('Getrennt.');
 $('ctl').onchange = () => { api.control($('ctl').checked); tell(); };
 $('copy').onclick = () => { api.copy(prettyCode(code)); $('copy').textContent = 'Kopiert'; setTimeout(() => ($('copy').textContent = 'Code kopieren'), 1500); };
@@ -204,3 +218,9 @@ api.onControlState((s, detail) => {
 });
 api.hotkey().then((ok) => { if (!ok) $('hk').textContent = 'hier „Weitergabe beenden“ klicken (Tastenkürzel ist belegt)'; });
 loadSources();
+relayForm($('relay'));
+fetch(SITE + 'version.json', { cache: 'no-store' }).then((r) => r.json()).then(({ version }) => {
+  const n = (v) => String(v).split('.').reduce((a, x) => a * 1000 + +x, 0);
+  api.version().then((v) => { if (n(version) > n(v)) { $('update').hidden = false; $('update').textContent = `Version ${version} holen`; } });
+}).catch(() => {});
+$('update').onclick = () => api.update();

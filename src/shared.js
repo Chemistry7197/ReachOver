@@ -1,15 +1,31 @@
 // Gemeinsames von Host und Gast: Vermittlung, Code-Format, Nachrichtenformat.
-export const PREFIX = 'reachover-v1-';
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // ohne 0/O und 1/I
 
-export const ICE = {
-  iceServers: [
-    { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
-    // Öffentliches PeerJS-Relay: nur Notlösung, wenn keine Direktverbindung geht.
-    { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
-  ],
-  bundlePolicy: 'max-bundle',
-};
+const STUN = { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] };
+const save = { get: () => { try { return JSON.parse(localStorage.getItem('ro-relay')) || null; } catch { return null; } }, set: (v) => { try { localStorage.setItem('ro-relay', JSON.stringify(v)); } catch { /* privat */ } } };
+// Eigener Ausweichserver (TURN), falls jemand einen eingetragen hat. Einer von beiden reicht.
+export const relay = save;
+export function rtcConfig() {
+  const r = save.get();
+  return { iceServers: r?.url ? [STUN, { urls: r.url, username: r.user || '', credential: r.pass || '' }] : [STUN], bundlePolicy: 'max-bundle', iceCandidatePoolSize: 1 };
+}
+export function relayForm(root) {
+  const f = Object.fromEntries(['url', 'user', 'pass'].map((k) => [k, root.querySelector(`[name=${k}]`)])), r = save.get() || {};
+  for (const k in f) { f[k].value = r[k] || ''; f[k].onchange = () => { let url = f.url.value.trim(); if (url && !/^turns?:/.test(url)) url = f.url.value = 'turn:' + url; save.set(url ? { url, user: f.user.value.trim(), pass: f.pass.value.trim() } : null); }; }
+}
+export const localPort = () => +(/signal=(\d{2,5})/.exec(location.hash) || [])[1] || 0; // nur für Tests
+
+// Sammelt Wege (ICE-Kandidaten) kurz und schickt sie gebündelt
+export function batcher(send) {
+  let list = [], t = 0;
+  return (c) => { list.push(c); t ||= setTimeout(() => { send(list); list = []; t = 0; }, 60); };
+}
+// Kurzbeschreibung fürs Fehlersuchen, z. B. "du: lokal+router, Freund: lokal"
+export async function ways(pc) {
+  const n = { host: 'lokal', srflx: 'router', prflx: 'router', relay: 'server' }, l = new Set(), r = new Set();
+  try { (await pc.getStats()).forEach((s) => { if (s.type === 'local-candidate') l.add(n[s.candidateType]); if (s.type === 'remote-candidate') r.add(n[s.candidateType]); }); } catch { /* zu */ }
+  const t = (s) => [...s].join('+') || 'nichts'; return `du: ${t(l)}, Gegenseite: ${t(r)}`;
+}
 
 export function newCode() {
   const r = crypto.getRandomValues(new Uint8Array(8));
@@ -17,13 +33,6 @@ export function newCode() {
 }
 export const cleanCode = (s) => String(s || '').toUpperCase().replace(/[^2-9A-HJ-NP-Z]/g, '').slice(0, 8);
 export const prettyCode = (c) => (c.length > 4 ? c.slice(0, 4) + '-' + c.slice(4) : c);
-
-// Nur für Tests: #signal=9000 nutzt einen Vermittlungsserver auf diesem Rechner.
-export function peerOptions() {
-  const m = /signal=(\d{2,5})/.exec(location.hash);
-  const base = { debug: 1, config: ICE };
-  return m ? { ...base, host: '127.0.0.1', port: +m[1], path: '/', secure: false } : base;
-}
 
 // Mausbewegung als laufende Summe: geht ein Paket verloren, holt das nächste es nach.
 // [u32 Nummer][i32 Summe X][i32 Summe Y]
