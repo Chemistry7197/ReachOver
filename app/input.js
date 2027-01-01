@@ -55,6 +55,11 @@ function windowsBackend() {
   const SetFg = u.func('int __stdcall SetForegroundWindow(intptr_t h)');
   const Iconic = u.func('int __stdcall IsIconic(intptr_t h)');
   const Show = u.func('int __stdcall ShowWindow(intptr_t h, int c)');
+  const CurPos = u.func('int __stdcall GetCursorPos(void *p)');
+  const SetPos = u.func('int __stdcall SetCursorPos(int x, int y)');
+  const AtPoint = u.func('intptr_t __stdcall WindowFromPoint(int64_t p)');
+  const Root = u.func('intptr_t __stdcall GetAncestor(intptr_t h, uint32_t f)');
+  const Clip = u.func('int __stdcall GetClipCursor(void *r)');
   const Dwm = d.func('int32_t __stdcall DwmGetWindowAttribute(intptr_t h, uint32_t a, void *r, uint32_t n)');
   return {
     send: (b) => SendInput(1, b, SIZE) === 1,
@@ -68,6 +73,17 @@ function windowsBackend() {
       return !!SetFg(h);
     },
     virtual: () => ({ x: Metric(76), y: Metric(77), w: Metric(78), h: Metric(79) }),
+    // Liegt der Mauszeiger über diesem Fenster (oder hält das Spiel ihn selbst darin fest)?
+    over(h) {
+      const r = this.rect(h), c = Buffer.alloc(16), p = Buffer.alloc(8);
+      if (!r) return false;
+      if (Clip(c)) {
+        const [x, y, x2, y2] = [0, 4, 8, 12].map((o) => c.readInt32LE(o)), v = this.virtual();
+        if ((x2 - x < v.w || y2 - y < v.h) && x >= r.x && y >= r.y && x2 <= r.x + r.w && y2 <= r.y + r.h) return true;
+      }
+      return !!CurPos(p) && Number(Root(AtPoint(p.readBigInt64LE(0)), 2)) === h;
+    },
+    center(h) { const r = this.rect(h); return !!r && !!SetPos(Math.round(r.x + r.w / 2), Math.round(r.y + r.h / 2)); },
     rect(h) {
       const r = Buffer.alloc(16);
       if (Dwm(h, 9, r, 16) !== 0 && !WinRect(h, r)) return null;
@@ -103,6 +119,12 @@ class Controller {
     for (const m of this.btns) this.b.send(enc.button(m, false));
     this.keys.clear(); this.btns.clear();
   }
+  // Klicks und Mausrad dürfen nie auf einem anderen Fenster landen. Sonst Zeiger zurückholen.
+  inside() {
+    if (!this.hwnd || this.b.over(this.hwnd)) return true;
+    this.b.center(this.hwnd);
+    return false;
+  }
   // Tastenkombis, die aus dem Spiel herausführen, bleiben beim Gastgeber.
   escapes(code) {
     if (!this.hwnd) return false;
@@ -133,11 +155,13 @@ class Controller {
       }
       case 'btn': {
         if (!Number.isInteger(m.b) || !BTN[m.b]) return false;
+        if (m.d && !this.btns.size && !this.inside()) return false;
         if (m.d) this.btns.add(m.b); else if (!this.btns.delete(m.b)) return false;
         return this.b.send(enc.button(m.b, !!m.d));
       }
       case 'wheel': {
         const y = int(m.y, 1200), x = int(m.x, 1200);
+        if (!this.inside()) return false;
         if (y) this.b.send(enc.wheel(-y, false));
         if (x) this.b.send(enc.wheel(x, true));
         return !!(x || y);

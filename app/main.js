@@ -14,7 +14,7 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 
 const known = new Map(); // zuletzt angezeigte Quellen
-let win, selected = null, blocker = null, ctl;
+let win, selected = null, blocker = null, ctl, topTimer;
 
 if (!TEST && !app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { win.restore(); win.focus(); } });
@@ -80,11 +80,14 @@ app.whenReady().then(() => {
   });
   handle('control', (on) => {
     ctl.setEnabled(on === true);
-    if (on && ctl.hwnd) ctl.b.focus(ctl.hwnd); // Spiel gleich nach vorne holen
+    if (on === true && ctl.hwnd) { // Spiel über das eigene Fenster holen und Zeiger hineinsetzen
+      clearTimeout(topTimer); win.setAlwaysOnTop(false);
+      ctl.b.focus(ctl.hwnd); ctl.b.center(ctl.hwnd);
+    }
     if (on && blocker === null) blocker = powerSaveBlocker.start('prevent-display-sleep');
   });
   handle('stop', stopSharing);
-  handle('attention', () => { win.restore(); win.show(); win.setAlwaysOnTop(true); win.focus(); win.flashFrame(true); setTimeout(() => win.setAlwaysOnTop(false), 1500); });
+  handle('attention', () => { win.restore(); win.show(); win.setAlwaysOnTop(true); win.focus(); win.flashFrame(true); clearTimeout(topTimer); topTimer = setTimeout(() => win.setAlwaysOnTop(false), 1500); });
   handle('copy', (t) => clipboard.writeText(String(t).slice(0, 200)));
   handle('hotkey', () => globalShortcut.isRegistered(HOTKEY));
   handle('boost', () => { // Kodieren soll nicht ruckeln, wenn das Spiel alles auslastet
