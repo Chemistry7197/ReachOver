@@ -22,7 +22,8 @@ try:
     k_touch=False
     g=guest(viewport={'width':1280,'height':720});g.screenshot(path='/tmp/g1.png')
     join(g,'AAAA-2222');g.wait_for_function("document.getElementById('msg').className=='err'",timeout=20000);print('falscher Code:',g.inner_text('#msg'))
-    join(g,code);h.wait_for_selector('#ask:not([hidden])');h.screenshot(path='/tmp/h2.png')
+    gx=guest();join(gx,code,'Weg');h.wait_for_selector('#ask:not([hidden])');gx.evaluate("WebSocket.prototype.send=()=>{}");gx.close() # verschwindet ohne Abschied
+    t=time.time();join(g,code);h.wait_for_function("document.getElementById('who').textContent=='Max'&&!document.getElementById('ask').hidden",timeout=15000);print('Nachrücken nach s',round(time.time()-t,1));h.screenshot(path='/tmp/h2.png')
     h.click('#no');g.wait_for_function("document.getElementById('msg').textContent.includes('abgelehnt')");print('ablehnen ok')
     join(g,code);h.wait_for_selector('#ask:not([hidden])');h.click('#yes')
     g.wait_for_selector('#stage:not([hidden])',timeout=20000);print('verbunden')

@@ -74,12 +74,18 @@ function openSignal() {
 }
 const READY = 'Bereit. Schick deinem Freund den Link oder den Code.';
 
-function onSignal(from, m) {
+async function onSignal(from, m) {
+  const s = sig;
   if (m.t === 'hello') {
     if (guest?.from === from || pending?.from === from) return;
-    if (guest || pending) return sig.send(from, { t: 'busy' });
+    // Ist der bisherige Gast gar nicht mehr da (Seite neu geladen), macht er Platz.
+    const old = guest?.pc.connectionState === 'connected' ? null : guest?.from || pending?.from;
+    if (old && !(await s.send(old, { t: 'ping' }, 3)) && sig === s) { if (guest?.from === old && guest.pc.connectionState !== 'connected') dropGuest(); if (pending?.from === old) closeAsk(); }
+    if (sig !== s) return;
+    if (guest || pending) return s.send(from, { t: 'busy' });
+    // Nur fragen, wenn der Gast wirklich gerade wartet. Server können alte Anfragen nachliefern.
+    if (!(await s.send(from, { t: 'wait' }, 4)) || sig !== s || guest || pending) return;
     pending = { from, timer: setTimeout(closeAsk, 180000) };
-    sig.send(from, { t: 'wait' });
     $('who').textContent = String(m.name || '').trim().slice(0, 24) || 'Jemand';
     $('ask').hidden = false; $('yes').focus(); say('');
     api.attention();

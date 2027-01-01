@@ -89,22 +89,24 @@ export class Signal {
     const all = new Uint8Array(12 + c.length); all.set(iv); all.set(c, 12); const text = b64(all);
     for (const l of this.lines) if (l.up) try { l.send(to, text); } catch { /* nächster Versuch folgt */ }
   }
-  // Wiederholt, bis die Gegenseite bestätigt
-  async send(to, m) {
-    await this.ready; if (this.closed) return;
+  // Wiederholt, bis die Gegenseite bestätigt. Ergebnis: true = angekommen, false = niemand da
+  async send(to, m, tries = 10) {
+    await this.ready; if (this.closed) return false;
     const i = randomId(), o = { i, f: this.me, m }; let n = 0;
-    const go = () => { if (this.closed || n > 9) return this.open.delete(i); this.post(to, o); this.open.set(i, setTimeout(go, n ? 1200 : 700)); n++; };
-    go();
+    return new Promise((done) => {
+      const go = () => { if (this.closed || n >= tries) { this.open.delete(i); return done(false); } this.post(to, o); this.open.set(i, { t: setTimeout(go, n ? 1200 : 700), done }); n++; };
+      go();
+    });
   }
   async read(text) {
     let o; try { const b = unb64(text); o = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, this.key, b.slice(12)))); } catch { return; } // fremd oder kaputt
     if (this.closed || typeof o?.f !== 'string' || o.f === this.me) return;
-    if (o.a) { clearTimeout(this.open.get(o.a)); this.open.delete(o.a); return; }
+    if (o.a) { const w = this.open.get(o.a); if (w) { clearTimeout(w.t); this.open.delete(o.a); w.done(true); } return; }
     if (typeof o.i !== 'string') return;
     this.post(o.f, { f: this.me, a: o.i });
     if (this.seen.has(o.i)) return; this.seen.add(o.i); if (this.seen.size > 2000) this.seen = new Set([...this.seen].slice(-500));
     if (o.m && typeof o.m === 'object') this.onMessage(o.f, o.m);
   }
   // Letzte Nachrichten noch rausgehen lassen
-  close(wait = 1500) { setTimeout(() => { this.closed = true; for (const t of this.open.values()) clearTimeout(t); this.lines.forEach((l) => l.close()); }, wait); }
+  close(wait = 1500) { setTimeout(() => { this.closed = true; for (const w of this.open.values()) { clearTimeout(w.t); w.done(false); } this.open.clear(); this.lines.forEach((l) => l.close()); }, wait); }
 }
