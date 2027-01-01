@@ -1,11 +1,12 @@
 // Testet die fertige EXE auf echtem Windows: Fenster teilen, verbinden, steuern, stoppen.
 import { chromium } from 'playwright-core';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, fn, ms = 30000) => { const t = Date.now(); for (;;) { try { const v = await fn(); if (v) return v; } catch { /* nochmal */ } if (Date.now() - t > ms) throw new Error('Zeit abgelaufen: ' + what); await sleep(250); } };
 fs.mkdirSync('shots', { recursive: true });
 const kids = []; const run = (c, a) => { const k = spawn(c, a, { stdio: 'inherit' }); kids.push(k); return k; };
+const vorne = (n) => { try { console.log(n, execFileSync('powershell', ['-NoProfile', '-File', 'test/vorne.ps1', path.resolve(`shots/${n}.png`)]).toString().trim()); } catch (e) { console.log(n, String(e)); } };
 let host, code = 1;
 try {
   run(process.execPath, ['node_modules/peer/dist/bin/peerjs.js', '--host', '127.0.0.1', '--port', '9000', '--path', '/']);
@@ -22,6 +23,7 @@ try {
   await host.evaluate(() => { location.hash = 'signal=9000'; }); await host.reload();
   await host.waitForSelector('.src'); console.log('Quellen', await host.locator('.src span').allInnerTexts());
   await host.locator('.src', { hasText: 'TESTSPIEL' }).first().click(); await host.screenshot({ path: 'shots/app.png' });
+  console.log('Kennung', await host.locator('.src', { hasText: 'TESTSPIEL' }).first().getAttribute('data-id')); vorne('vor-start');
   await host.click('#start');
   await host.waitForFunction(() => document.getElementById('status').textContent.startsWith('Bereit'), null, { timeout: 30000 });
   const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
@@ -32,7 +34,7 @@ try {
   await g.waitForSelector('#stage:not([hidden])', { timeout: 30000 });
   await until('Bild', () => g.evaluate(() => document.getElementById('video').videoWidth > 0 && window.reachStats?.fps > 5));
   console.log('Ton-Spuren', await g.evaluate(() => document.getElementById('video').srcObject.getAudioTracks().length));
-  await sleep(1500); await gp.evaluate(() => { log.length = 0; });
+  await sleep(1500); vorne('nach-verbindung'); await gp.evaluate(() => { log.length = 0; });
   await g.mouse.move(640, 360); await g.mouse.down(); await g.mouse.up(); await sleep(800);
   for (let i = 1; i <= 20; i++) await g.mouse.move(640 + i * 3, 360 + i);
   await g.mouse.down(); await g.mouse.up(); await g.keyboard.down('w'); await sleep(200); await g.keyboard.up('w'); await sleep(800);
