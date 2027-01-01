@@ -23,7 +23,13 @@ try {
   const other = fs.existsSync('C:\\Mein Test\\Reach Over\\Reach Over.exe'); console.log('Eigener Ordner:', other, '| alte Installation weg:', !fs.existsSync(exe)); if (!other) throw new Error('Ordnerwahl geht nicht');
   exe = 'C:\\Mein Test\\Reach Over\\Reach Over.exe';
   // Discord-Nachbau
-  const dc = []; const pipe = net.createServer((s) => s.on('data', (d) => { const m = JSON.parse(d.subarray(8)); if (m.client_id) { const b = Buffer.from('{"evt":"READY"}'), h = Buffer.alloc(8); h.writeUInt32LE(1, 0); h.writeUInt32LE(b.length, 4); s.write(Buffer.concat([h, b])); } else dc.push(m.args.activity.details); }).on('error', () => {})).listen('\\\\?\\pipe\\discord-ipc-0');
+  const dc = []; const pipe = net.createServer((s) => { let buf = Buffer.alloc(0); s.on('error', () => {}); s.on('data', (d) => {
+    buf = Buffer.concat([buf, d]);
+    while (buf.length >= 8 && buf.length >= 8 + buf.readUInt32LE(4)) { // mehrere Meldungen können zusammen ankommen
+      const n = buf.readUInt32LE(4), m = JSON.parse(buf.subarray(8, 8 + n)); buf = buf.subarray(8 + n);
+      if (m.client_id) { const b = Buffer.from('{"evt":"READY"}'), h = Buffer.alloc(8); h.writeUInt32LE(1, 0); h.writeUInt32LE(b.length, 4); s.write(Buffer.concat([h, b])); } else dc.push(m.args.activity.details);
+    }
+  }); }).listen('\\\\?\\pipe\\discord-ipc-0');
   for (const n of ['erster', 'zweiter']) {
     t0 = Date.now(); const k = run(exe, ['--remote-debugging-port=9445']);
     await until('Start', async () => (await (await fetch('http://127.0.0.1:9445/json')).json()).some((x) => x.title === 'Reach Over' && x.url.includes('host.html')), 90000);
