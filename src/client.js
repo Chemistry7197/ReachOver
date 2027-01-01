@@ -51,7 +51,8 @@ async function onSignal(m) {
 }
 async function noWay() {
   const w = pc ? await ways(pc) : '';
-  end(`Gefunden und erlaubt, aber eure Netze lassen keine Direktverbindung zu. Schaltet VPNs aus oder probiert ein anderes Netz. (${w})`);
+  end(`Gefunden und erlaubt, aber eure Netze lassen keine Direktverbindung zu. Schaltet VPNs aus, probiert ein anderes Netz oder nehmt den Ausweichserver unten. (${w})`);
+  $('relay').open = true;
 }
 function build() {
   msg('Erlaubt. Bild wird aufgebaut …');

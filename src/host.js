@@ -14,6 +14,7 @@ async function loadSources() {
   try { if (!$('list').children.length) { sources = await api.sources(false); draw(); } sources = await api.sources(true); } catch (e) { fail('Fenster konnten nicht geladen werden.'); sources = []; }
   $('reload').disabled = false;
   draw();
+  if (!sources.length && !stream) setTimeout(() => { if (!sources.length && !stream) loadSources(); }, 1200); // Windows liefert direkt nach dem Start manchmal noch nichts
 }
 function draw() {
   if (chosen && !sources.some((s) => s.id === chosen.id)) chosen = null;
@@ -142,7 +143,7 @@ async function accept() {
   const again = () => { if (guest === g && pc.connectionState !== 'connected' && restarts < 4) { restarts++; offer(true).catch(console.error); retry = setTimeout(again, 5000); } };
   g.timer2 = setInterval(() => {
     if (pc.connectionState === 'connected') return;
-    if (was ? Date.now() - lost > 20000 : Date.now() - t0 > 25000) giveUp(was ? 'Verbindung verloren.' : 'Keine Direktverbindung möglich.');
+    if (was ? Date.now() - lost > 20000 : Date.now() - t0 > 25000) giveUp(was ? 'Verbindung verloren.' : 'Eure Netze lassen keine Direktverbindung zu. Hilfe: Weitergabe beenden und „Keine Verbindung möglich?“ öffnen.');
   }, 500);
   pc.onconnectionstatechange = () => {
     if (guest !== g) return;
