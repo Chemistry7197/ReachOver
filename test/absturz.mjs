@@ -3,7 +3,7 @@ import { chromium } from 'playwright-core'; import { spawn, execFileSync, execSy
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), until = async (what, fn, ms = 40000) => { const t = Date.now(); for (;;) { try { const v = await fn(); if (v) return v; } catch { /* nochmal */ } if (Date.now() - t > ms) throw new Error('Zeit abgelaufen: ' + what); await sleep(250); } };
 let bad = 0; const ok = (n, v) => { console.log(v ? 'ok  ' : 'FEHL', n); if (!v) bad++; };
 execFileSync(path.resolve('dist/ReachOver-Setup.exe'), ['/S', '/D=' + path.join(process.env.LOCALAPPDATA, 'Programs', 'Reach Over')], { windowsVerbatimArguments: true }); await sleep(1500);
-const exe = path.join(process.env.LOCALAPPDATA, 'Programs', 'Reach Over', 'Reach Over.exe'), runs = () => execSync('tasklist').toString().includes('Reach Over.exe');
+process.env.REACHOVER_LOG = path.resolve('wache.log'); const exe = path.join(process.env.LOCALAPPDATA, 'Programs', 'Reach Over', 'Reach Over.exe'), runs = () => execSync('tasklist').toString().includes('Reach Over.exe');
 fs.writeFileSync('ende.ps1', `param($p,$c)\nAdd-Type 'using System;using System.Runtime.InteropServices;public class E{[DllImport("kernel32.dll")]public static extern IntPtr OpenProcess(uint a,bool i,int p);[DllImport("kernel32.dll")]public static extern bool TerminateProcess(IntPtr h,uint c);}'\n[E]::TerminateProcess([E]::OpenProcess(1,$false,[int]$p),[uint32]$c)`);
 const open = async () => { const c = await chromium.connectOverCDP('http://127.0.0.1:9447'), h = c.contexts()[0].pages().find((p) => p.url().includes('host.html')); if (!h) await c.close(); return h; };
 try {
@@ -21,5 +21,5 @@ try {
     await until('Gast spielt wieder', async () => (await h.innerText('#status')).includes('Max') && await g.evaluate(() => document.getElementById('stage').hidden === false && window.reachStats?.fps > 5 && document.getElementById('video').videoHeight > 100)); ok(`Gast sieht nach ${((Date.now() - t) / 1000).toFixed(1)} s wieder Bild, ohne dass jemand klickt`, !(await h.isVisible('#ask'))); await sleep(10000);
   }
   execSync('taskkill /F /IM "Reach Over.exe"', { stdio: 'ignore' }); await sleep(7000); ok('Task-Manager beendet endgültig', !runs());
-} catch (e) { console.error(e); bad++; try { const h = await open(); console.log('Status', await h.innerText('#status'), await h.innerText('#error')); } catch { /* kein Fenster */ } }
+} catch (e) { console.error(e); bad++; try { console.log('Wache:', fs.readFileSync('wache.log', 'utf8')); } catch { /* kein Protokoll */ } try { const h = await open(); console.log('Status', await h.innerText('#status'), await h.innerText('#error')); } catch { /* kein Fenster */ } }
 try { execSync('taskkill /F /IM "Reach Over.exe"', { stdio: 'ignore' }); } catch { /* weg */ } process.exit(bad ? 1 : 0);
