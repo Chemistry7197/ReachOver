@@ -21,9 +21,9 @@ jobs:
       - name: Leistungstest und Rückfall
         run: node test/tempo.mjs
         timeout-minutes: 6
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: bilder, path: shots }
+      - name: Absturz mitten im Spiel
+        run: node test/absturz.mjs
+        timeout-minutes: 6
       - uses: actions/upload-artifact@v4
         with:
           name: app

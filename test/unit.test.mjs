@@ -71,6 +71,10 @@ test('Regler: verwirft der Kodierer Bilder, wird das Bild kleiner statt ruckelig
   for (let i = 0; i < 90; i++) { const fit = Math.min(1, p.rate / 1e6 / need[p.height]), enc = Math.round(60 * (fit < 1 ? fit * 0.5 : 1)); if (enc < 40) bad++; r = p.tick(good(p, { encoded: enc })); }
   assert.equal(r.height, 540); assert.ok(bad < 14, 'ruckelige Sekunden ' + bad);
 });
+test('Regler: winziges Bild beim Minimieren bringt nichts durcheinander', () => {
+  for (const set of [{}, { height: 1080 }, { prefer: 'flow', fps: 120 }, { rate: 30e6 }]) for (const warm of [0, 1, 20]) { const p = new Pilot({ set }); for (let i = 0; i < warm; i++) p.tick(good(p, { max: 1080, height: p.height })); const h = p.height, rate = p.rate; for (const max of [20, 1, 199, 200, 300, 20]) for (let i = 0; i < 6; i++) { const r = p.tick(good(p, { max, height: max, encoded: i % 3, captured: 30 })); assert.ok(r.height > 0 && r.rate > 0 && r.codec && r.fps, JSON.stringify(r)); } }
+  const p = new Pilot({}); for (let i = 0; i < 20; i++) p.tick(good(p, { max: 1080, height: p.height })); const was = p.height; for (let i = 0; i < 9; i++) p.tick(good(p, { max: 20, height: 20, captured: 1, encoded: 1 })); assert.equal(p.height, was);
+});
 // Kodierzeiten in ms, gemessen auf einem echten PC mit laufendem Spiel
 const PC = {
   amd: { h264: { 1440: 40, 1080: 24, 900: 22, 720: 20.5, 540: 8, 360: 7 }, vp8: { 1440: 45, 1080: 27, 900: 17, 720: 11, 540: 6, 360: 4 } },

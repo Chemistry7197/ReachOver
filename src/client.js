@@ -91,9 +91,11 @@ function build() {
   c.onconnectionstatechange = () => {
     if (pc !== c) { clearTimeout(lost); return; }
     if (c.connectionState === 'connected') { clearTimeout(lost); window.reachConnectMs ||= performance.now() - window.reachT0; if (stage.hidden) show(); hint(); }
-    if (c.connectionState === 'disconnected') { clearTimeout(lost); info('Verbindung wackelt, suche neuen Weg …'); lost = setTimeout(() => { if (pc === c) end('Verbindung verloren.', true); }, 25000); }
+    if (c.connectionState === 'disconnected') { clearTimeout(lost); info('Verbindung wackelt, suche neuen Weg …'); knock(c, 3000); lost = setTimeout(() => { if (pc === c) end('Verbindung verloren.', true); }, 25000); }
   };
 }
+// Ist der PC des Freundes neu gestartet, kennt er uns nicht mehr: nochmal anklopfen. Läuft er noch, überhört er das.
+function knock(c, ms) { setTimeout(() => { if (pc !== c || done || c.connectionState === 'connected') return; sig?.send('host', { t: 'hello', name: $('name').value.trim(), dev: device, id: guestKeys.get(room)?.id }, 2); knock(c, 4000); }, ms); }
 async function play() {
   try { await video.play(); } catch (e) { if (e.name === 'NotAllowedError') info('Tippe ins Bild, um zu starten.'); }
 }
