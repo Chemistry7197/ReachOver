@@ -14,6 +14,14 @@ if (fromLink.length === 8) $('code').value = prettyCode(fromLink);
 $('code').oninput = (e) => { if (e.inputType !== 'deleteContentBackward') $('code').value = prettyCode(cleanCode($('code').value)); };
 if (window.inApp) { $('back').hidden = false; $('back').onclick = () => { location.href = 'host.html' + location.hash; }; }
 
+// Handys merken sich Webseiten gern zu lange: liegt online ein neuerer Stand, einmal frisch laden.
+if (!window.inApp && location.protocol === 'https:') {
+  const fresh = () => fetch('version.json?' + Date.now(), { cache: 'no-store' }).then((r) => r.json()).then(({ web }) => {
+    if (web && web !== '@@STAND@@' && done && new URLSearchParams(location.search).get('v') !== web) location.replace('?v=' + web + location.hash);
+  }).catch(() => {});
+  fresh(); document.addEventListener('visibilitychange', () => { if (!document.hidden) fresh(); });
+}
+
 function msg(t, bad) { $('msg').textContent = t; $('msg').className = bad ? 'err' : ''; }
 function info(t) { $('info').textContent = t || ''; $('info').hidden = !t; }
 
