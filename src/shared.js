@@ -79,3 +79,7 @@ export function tuneSdp(sdp, startKbps) {
   }
   return sdp;
 }
+
+// Discord-Anzeige, nur in der Windows-App. Abschaltbar.
+export const discordOn = (v) => { try { if (v !== undefined) localStorage.setItem('ro-discord', v ? '1' : '0'); return localStorage.getItem('ro-discord') !== '0'; } catch { return true; } };
+export const presence = (state) => window.presence?.(discordOn(), state);

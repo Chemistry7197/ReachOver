@@ -1,7 +1,7 @@
 // Testet die fertige EXE auf echtem Windows: Fenster teilen, verbinden, steuern, stoppen.
 import { chromium } from 'playwright-core';
-import { spawn, execFileSync } from 'node:child_process';
-import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
+import { spawn, execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs'; import net from 'node:net'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, fn, ms = 30000) => { const t = Date.now(); for (;;) { try { const v = await fn(); if (v) return v; } catch { /* nochmal */ } if (Date.now() - t > ms) throw new Error('Zeit abgelaufen: ' + what); await sleep(250); } };
 fs.mkdirSync('shots', { recursive: true });
@@ -17,7 +17,13 @@ try {
   // Installieren wie ein Nutzer, dann Startzeit messen
   let t0 = Date.now();
   execFileSync(path.resolve('dist/ReachOver-Setup.exe'), ['/S']); console.log('Installiert in', Date.now() - t0, 'ms');
-  const exe = path.join(process.env.LOCALAPPDATA, 'Programs', 'reach-over', 'Reach Over.exe');
+  let exe = ['Reach Over', 'reach-over'].map((d) => path.join(process.env.LOCALAPPDATA, 'Programs', d, 'Reach Over.exe')).find((f) => fs.existsSync(f));
+  // Anderer Ordner mit Leerzeichen, so wie ihn die Auswahl im Installer übergibt
+  spawnSync(path.resolve('dist/ReachOver-Setup.exe'), ['/S', '/D=C:\\Mein Test\\Reach Over'], { windowsVerbatimArguments: true });
+  const other = fs.existsSync('C:\\Mein Test\\Reach Over\\Reach Over.exe'); console.log('Eigener Ordner:', other, '| alte Installation weg:', !fs.existsSync(exe)); if (!other) throw new Error('Ordnerwahl geht nicht');
+  exe = 'C:\\Mein Test\\Reach Over\\Reach Over.exe';
+  // Discord-Nachbau
+  const dc = []; const pipe = net.createServer((s) => s.on('data', (d) => { const m = JSON.parse(d.subarray(8)); if (m.client_id) { const b = Buffer.from('{"evt":"READY"}'), h = Buffer.alloc(8); h.writeUInt32LE(1, 0); h.writeUInt32LE(b.length, 4); s.write(Buffer.concat([h, b])); } else dc.push(m.args.activity.details); }).on('error', () => {})).listen('\\\\?\\pipe\\discord-ipc-0');
   for (const n of ['erster', 'zweiter']) {
     t0 = Date.now(); const k = run(exe, ['--remote-debugging-port=9445']);
     await until('Start', async () => (await (await fetch('http://127.0.0.1:9445/json')).json()).some((x) => x.title === 'Reach Over' && x.url.includes('host.html')), 90000);
@@ -54,7 +60,7 @@ try {
   console.log('Werte', JSON.stringify(await g.evaluate(() => window.reachStats)), '|', (await host.innerText('#guest dl')).replace(/\s+/g, ' '));
   await g.screenshot({ path: 'shots/gast.png' }); await host.screenshot({ path: 'shots/app-aktiv.png' });
   const res = { 'Taste W gedrückt': has('keydown', 'KeyW'), 'Taste W losgelassen': has('keyup', 'KeyW'), 'Maus bewegt': has('mousemove'), Klick: has('mousedown', 0) };
-  await host.click('#end'); await g.waitForSelector('#joinview:not([hidden])'); res['Beenden trennt Gast'] = true;
+  await host.click('#end'); await g.waitForSelector('#joinview:not([hidden])'); res['Beenden trennt Gast'] = true; await sleep(500); console.log('Discord:', dc.join(' > ')); res['Discord-Anzeige'] = dc.includes('Gibt ein Spiel weiter') && dc.includes('Ein Freund spielt mit') && dc.at(-1) === 'Startklar'; pipe.close();
   console.log('Spiel-Protokoll', JSON.stringify(log.slice(0, 12)), log.length); console.table(res); code = Object.values(res).every(Boolean) ? 0 : 1;
 } catch (e) { console.error(e); try { console.log('Fehlertext:', await host.innerText('#error'), await host.innerText('#status')); await host.screenshot({ path: 'shots/fehler.png' }); } catch { /* kein Fenster */ } }
 for (const k of kids) k.kill();

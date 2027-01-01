@@ -68,7 +68,7 @@ class NtfyLine extends Line { // ntfy.sh: normale Webanfragen, geht auch wo WebS
     } catch { /* neuer Versuch */ }
     clearTimeout(slow); this.set(false); this.again();
   }
-  send(to, text) { fetch(this.topic(to) + '?cache=no&firebase=no', { method: 'POST', body: text }).catch(() => {}); }
+  send(to, text) { fetch(this.topic(to) + '?cache=no&firebase=no', { method: 'POST', body: text }).then(async (r) => { if (!r.ok) this.error = r.status + ' ' + (await r.text()).slice(0, 120); }).catch((e) => { this.error = e.message; }); }
   close() { super.close(); setTimeout(() => this.stop?.abort(), 300); }
 }
 
@@ -123,7 +123,7 @@ export class Signal {
     });
   }
   get up() { return this.lines.filter((l) => l.up).length; }
-  get report() { return this.lines.map((l) => l.name + (l.up ? ' ok' : ' blockiert')).join(', ') || 'nicht gestartet'; }
+  get report() { return this.lines.map((l) => l.name + (l.up ? (l.error ? ' gestört' : ' ok') : ' blockiert')).join(', ') || 'nicht gestartet'; }
   async post(to, obj, n = 0) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, await pack(obj)));

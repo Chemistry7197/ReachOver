@@ -4,6 +4,8 @@ const path = require('path');
 const os = require('os');
 const { Controller, windowsBackend } = require('./input.js');
 const { Ports } = require('./upnp.js');
+const { Discord } = require('./discord.js');
+const discord = new Discord();
 const ports = new Ports();
 const DOWNLOAD = 'https://github.com/Chemistry7197/ReachOver/releases/latest/download/ReachOver-Setup.exe';
 
@@ -101,6 +103,8 @@ app.whenReady().then(() => {
   handle('boost', () => { // Kodieren soll nicht ruckeln, wenn das Spiel alles auslastet
     for (const p of app.getAppMetrics()) { try { os.setPriority(p.pid, os.constants.priority.PRIORITY_HIGH); } catch { /* egal */ } }
   });
+  // Discord-Anzeige: auch von der Mitspiel-Seite aus
+  ipcMain.on('presence', (e, on, state) => { if (/^file:.*\/(host|client)\.html(#|$)/.test(e.senderFrame?.url || '')) { discord.set(String(state)); discord.enable(on === true); } });
   ipcMain.on('input', (e, m) => { if (fromHost(e)) ctl.handle(m); });
 
   // Auch ohne neue Eingaben merken, dass das Spiel nicht mehr vorne ist.
@@ -115,5 +119,5 @@ app.on('before-quit', (e) => { // Router-Freigaben zurücknehmen, höchstens 1,5
   e.preventDefault(); cleaned = true;
   Promise.race([ports.clear(), new Promise((r) => setTimeout(r, 1500))]).then(() => app.quit());
 });
-app.on('will-quit', () => { ctl?.release(); globalShortcut.unregisterAll(); });
+app.on('will-quit', () => { discord.enable(false); ctl?.release(); globalShortcut.unregisterAll(); });
 app.on('window-all-closed', () => app.quit());

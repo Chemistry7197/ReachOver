@@ -1,5 +1,5 @@
 import { Signal } from './signal.js';
-import { newCode, prettyCode, localPort, onlyWays, rtcConfig, relayForm, batcher, ways, MoveReader, preferH264, tuneSdp } from './shared.js';
+import { newCode, prettyCode, localPort, onlyWays, rtcConfig, relayForm, batcher, ways, MoveReader, preferH264, tuneSdp, presence, discordOn } from './shared.js';
 const $ = (id) => document.getElementById(id);
 const api = window.reach;
 const SITE = 'https://chemistry7197.github.io/ReachOver/';
@@ -7,6 +7,7 @@ const RATE = { 720: 10e6, 1080: 22e6, 1440: 40e6 };
 let sources = [], chosen = null, sig = null, stream = null, code = '', pending = null, guest = null;
 
 const say = (t) => { $('status').textContent = t; };
+const showState = () => presence(guest?.pc.connectionState === 'connected' ? 'guest' : stream ? 'share' : 'idle');
 const fail = (t) => { $('error').textContent = t || ''; };
 
 async function loadSources() {
@@ -61,7 +62,7 @@ async function start() {
   v.onended = () => { stop(); fail('Die Weitergabe ist zu Ende, weil das Fenster geschlossen wurde.'); };
   const a = stream.getAudioTracks()[0]; if (a) a.contentHint = 'music';
   $('setup').hidden = true; $('live').hidden = false; $('list').inert = true; $('reload').disabled = true;
-  api.boost();
+  api.boost(); showState();
   openSignal();
 }
 
@@ -149,7 +150,7 @@ async function accept() {
   pc.onconnectionstatechange = () => {
     if (guest !== g) return;
     const st = pc.connectionState;
-    if (st === 'connected') { clearTimeout(retry); restarts = 0; was = true; say(name + ' ist dabei.'); $('guest').hidden = false; api.control($('ctl').checked); }
+    if (st === 'connected') { clearTimeout(retry); restarts = 0; was = true; say(name + ' ist dabei.'); $('guest').hidden = false; api.control($('ctl').checked); showState(); }
     if (st === 'disconnected') { lost = Date.now(); api.input({ t: 'release' }); say('Verbindung wackelt, suche neuen Weg …'); clearTimeout(retry); retry = setTimeout(again, 1000); }
     if (st === 'failed') { lost ||= Date.now(); clearTimeout(retry); again(); }
   };
@@ -200,16 +201,17 @@ function dropGuest(msg, why) {
   guest = null; clearInterval(g.timer); clearInterval(g.timer2); api.control(false); api.closePorts();
   g.tell(why ? { t: 'fail', why } : { t: 'bye' });
   g.pc.close();
-  $('guest').hidden = true; say((msg ? msg + ' ' : '') + 'Der Code gilt weiter.');
+  $('guest').hidden = true; say((msg ? msg + ' ' : '') + 'Der Code gilt weiter.'); showState();
 }
 function stop() {
   dropGuest(); if (pending) { sig.send(pending.from, { t: 'bye' }); closeAsk(); }
   sig?.close(); sig = null;
   stream?.getTracks().forEach((t) => { t.onended = null; t.stop(); }); stream = null;
-  api.stop();
+  api.stop(); showState();
   $('setup').hidden = false; $('live').hidden = true; $('list').inert = false; $('reload').disabled = false; fail(); loadSources();
 }
 
+$('dc').checked = discordOn(); $('dc').onchange = () => { discordOn($('dc').checked); showState(); }; showState();
 $('reload').onclick = loadSources; $('start').onclick = start; $('end').onclick = stop;
 $('yes').onclick = accept;
 $('no').onclick = () => { if (pending) sig.send(pending.from, { t: 'denied' }); closeAsk(); };

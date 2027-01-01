@@ -1,5 +1,6 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('presence', (on, state) => ipcRenderer.send('presence', on, state));
 if (/\/host\.html(#|$)/.test(location.href)) {
   const call = (n) => (...a) => ipcRenderer.invoke(n, ...a);
   contextBridge.exposeInMainWorld('reach', {

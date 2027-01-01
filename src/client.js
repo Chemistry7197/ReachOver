@@ -1,5 +1,5 @@
 import { Signal, randomId } from './signal.js';
-import { cleanCode, prettyCode, localPort, onlyWays, rtcConfig, relayForm, batcher, ways, packMove } from './shared.js';
+import { cleanCode, prettyCode, localPort, onlyWays, rtcConfig, relayForm, batcher, ways, packMove, presence } from './shared.js';
 const $ = (id) => document.getElementById(id);
 const video = $('video'), stage = $('stage');
 const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -95,13 +95,13 @@ function hint() {
 }
 
 function show() {
-  $('joinview').hidden = true; stage.hidden = false; setMode(mode); setTouch(TOUCH);
+  presence('play'); $('joinview').hidden = true; stage.hidden = false; setMode(mode); setTouch(TOUCH);
   clearInterval(timer); timer = setInterval(stats, 1000);
   if (TOUCH) { $('bar').classList.add('away'); $('menu').hidden = false; }
 }
 function end(text) {
   if (done) return; done = true;
-  clearInterval(timer); releaseAll();
+  clearInterval(timer); releaseAll(); presence('idle');
   clearTimeout(wait); const a = pc, s = sig; pc = sig = ctl = mv = null;
   s?.send('host', { t: 'bye' }); s?.close(); ready = false; queue.length = 0; prev = null; hostState = 'ok';
   setTimeout(() => a?.close(), 50);

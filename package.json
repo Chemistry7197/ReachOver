@@ -42,13 +42,23 @@
     },
     "publish": null,
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
       "artifactName": "ReachOver-Setup.exe",
       "runAfterFinish": true,
       "createDesktopShortcut": true,
       "shortcutName": "Reach Over",
-      "differentialPackage": false
+      "differentialPackage": false,
+      "allowToChangeInstallationDirectory": true,
+      "allowElevation": false,
+      "include": "build/installer.nsh",
+      "installerIcon": "app/icon.ico",
+      "uninstallerIcon": "app/icon.ico",
+      "installerLanguages": [
+        "de_DE"
+      ],
+      "multiLanguageInstaller": true,
+      "displayLanguageSelector": false
     }
   },
   "dependencies": {
