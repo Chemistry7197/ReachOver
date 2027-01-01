@@ -3,7 +3,7 @@ import { chromium } from 'playwright-core'; import { spawn, execFileSync, execSy
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), until = async (what, fn, ms = 40000) => { const t = Date.now(); for (;;) { try { const v = await fn(); if (v) return v; } catch { /* nochmal */ } if (Date.now() - t > ms) throw new Error('Zeit abgelaufen: ' + what); await sleep(250); } };
 let bad = 0; const ok = (n, v) => { console.log(v ? 'ok  ' : 'FEHL', n); if (!v) bad++; };
 execFileSync(path.resolve('dist/ReachOver-Setup.exe'), ['/S', '/D=' + path.join(process.env.LOCALAPPDATA, 'Programs', 'Reach Over')], { windowsVerbatimArguments: true }); await sleep(1500);
-process.env.REACHOVER_LOG = path.resolve('wache.log'); const exe = path.join(process.env.LOCALAPPDATA, 'Programs', 'Reach Over', 'Reach Over.exe'), runs = () => execSync('tasklist').toString().includes('Reach Over.exe');
+const exe = path.join(process.env.LOCALAPPDATA, 'Programs', 'Reach Over', 'Reach Over.exe'), runs = () => execSync('tasklist').toString().includes('Reach Over.exe');
 fs.writeFileSync('ende.ps1', `param($p,$c)\nAdd-Type 'using System;using System.Runtime.InteropServices;public class E{[DllImport("kernel32.dll")]public static extern IntPtr OpenProcess(uint a,bool i,int p);[DllImport("kernel32.dll")]public static extern bool TerminateProcess(IntPtr h,uint c);}'\n[E]::TerminateProcess([E]::OpenProcess(1,$false,[int]$p),[uint32]$c)`);
 const open = async () => { const c = await chromium.connectOverCDP('http://127.0.0.1:9447'), h = c.contexts()[0].pages().find((p) => p.url().includes('host.html')); if (!h) await c.close(); return h; };
 try {
@@ -15,8 +15,6 @@ try {
   for (let n = 1; n <= 2; n++) {
     const pid = n === 1 ? k.pid : +execSync('powershell -NoProfile -Command "(Get-CimInstance Win32_Process -Filter \\"Name=\'Reach Over.exe\'\\" | Where-Object { $_.CommandLine -notmatch \'--type=|wache.js\' }).ProcessId"').toString().trim();
     const t = Date.now(); console.log('Absturz', n, 'von', pid, execFileSync('powershell', ['-NoProfile', '-File', 'ende.ps1', String(pid), '3221226505']).toString().trim());
-    for (const w of [300, 1200, 4000]) { await sleep(w); console.log('DIAG', w, execSync('powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"Name=\'Reach Over.exe\'\\" | ForEach-Object { [string]$_.ProcessId + \' \' + $_.ParentProcessId + \' \' + ($_.CommandLine -replace \'.*?Reach Over.exe.\', \'\') }"').toString().replace(/\r?\n/g, ' ## ').slice(0, 900)); }
-    try { console.log('DIAG log', fs.readFileSync(process.env.REACHOVER_LOG, 'utf8').replace(/\n/g, ' ## ')); } catch (e) { console.log('DIAG', String(e)); }
     h = await until('App kommt wieder', open); ok(`Absturz ${n}: App ist nach ${((Date.now() - t) / 1000).toFixed(1)} s wieder da`, true);
     await until('Gast spielt wieder', async () => (await h.innerText('#status')).includes('Max') && await g.evaluate(() => document.getElementById('stage').hidden === false && window.reachStats?.fps > 5 && document.getElementById('video').videoHeight > 100)); ok(`Gast sieht nach ${((Date.now() - t) / 1000).toFixed(1)} s wieder Bild, ohne dass jemand klickt`, !(await h.isVisible('#ask'))); await sleep(10000);
   }
