@@ -1,8 +1,7 @@
 'use strict';
 const { app, BrowserWindow, ipcMain, session, desktopCapturer, screen, globalShortcut, powerSaveBlocker, shell, clipboard } = require('electron');
 const path = require('path');
-const os = require('os');
-const { Controller, windowsBackend } = require('./input.js');
+const { Controller, windowsBackend, boostProcesses } = require('./input.js');
 const { Ports } = require('./upnp.js');
 const { Discord } = require('./discord.js');
 const discord = new Discord();
@@ -100,8 +99,10 @@ app.whenReady().then(() => {
   handle('version', () => app.getVersion());
   handle('update', () => shell.openExternal(DOWNLOAD));
   handle('hotkey', () => globalShortcut.isRegistered(HOTKEY));
-  handle('boost', () => { // Kodieren soll nicht ruckeln, wenn das Spiel alles auslastet
-    for (const p of app.getAppMetrics()) { try { os.setPriority(p.pid, os.constants.priority.PRIORITY_HIGH); } catch { /* egal */ } }
+  handle('boost', () => {
+    const list = app.getAppMetrics();
+    try { if (process.platform === 'win32') return list.map((p) => p.type).join() + ': ' + boostProcesses(list.map((p) => p.pid)).join(' | '); } catch (e) { return String(e); }
+    return '';
   });
   // Discord-Anzeige: auch von der Mitspiel-Seite aus
   ipcMain.on('presence', (e, on, state) => { if (/^file:.*\/(host|client)\.html(#|$)/.test(e.senderFrame?.url || '')) { discord.set(String(state)); discord.enable(on === true); } });

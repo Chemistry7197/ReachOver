@@ -46,8 +46,9 @@ jobs:
       - uses: actions/download-artifact@v4
         if: matrix.rolle == 'host'
         with: { name: app }
-      - name: Test übers Internet
-        run: node test/internet.mjs ${{ matrix.rolle }} ${{ github.run_id }}
+      - name: Dauertest übers Internet, nur über den Ausweichserver
+        run: node test/soak.mjs ${{ matrix.rolle }} ${{ github.run_id }} 110
+        env: { RELAY: '1' }
   veroeffentlichen:
     needs: internet
     runs-on: ubuntu-latest

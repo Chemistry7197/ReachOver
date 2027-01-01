@@ -19,7 +19,7 @@ test('Win-Taste, Alt+Tab, Strg+Esc gesperrt', () => {
 });
 test('Müll stürzt nicht ab', () => { const b = fake(), c = new Controller(b); c.setEnabled(true); for (const m of [null, 1, {}, { t: 'key', c: 'constructor', d: 1 }, { t: 'btn', b: 'x', d: 1 }, { t: 'btn', b: 99, d: 1 }, { t: 'move', dx: NaN, dy: 'a' }, { t: 'abs', x: 5, y: 0 }]) c.handle(m); assert.equal(b.s.length, 0); });
 test('Absolut-Koordinaten treffen Fenstermitte', () => { const b = fake(), c = new Controller(b); c.target({ hwnd: 5 }); c.setEnabled(true); c.handle({ t: 'abs', x: 0.5, y: 0.5 }); assert.ok(Math.abs(b.s[0].readInt32LE(8) * 1919 / 65535 - 499.5) < 1); });
-test('SDP', () => { const s = tuneSdp('a=rtpmap:96 H264/90000\r\na=fmtp:96 x=1\r\na=rtpmap:97 VP8/90000\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10\r\n', 8000); assert.match(s, /fmtp:96 x=1;x-google-start-bitrate=8000\r\n/); assert.match(s, /fmtp:97 x-google/); assert.match(s, /stereo=1/); });
+test('SDP', () => { const s = tuneSdp('a=rtpmap:96 H264/90000\r\na=fmtp:96 x=1\r\na=rtpmap:97 VP8/90000\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10\r\n', 8000); assert.match(s, /fmtp:96 x=1;x-google-min-bitrate=450;x-google-start-bitrate=8000\r\n/); assert.match(s, /fmtp:97 x-google/); assert.match(s, /stereo=1/); });
 test('Klick außerhalb des Spielfensters wird verworfen', () => { const b = fake(), c = new Controller(b); c.target({ hwnd: 5 }); c.setEnabled(true); b.drin = false; assert.equal(c.handle({ t: 'btn', b: 0, d: true }), false); assert.equal(b.s.length, 0); c.handle({ t: 'btn', b: 0, d: true }); assert.equal(b.s.length, 1); });
 
 test('UPnP: öffnet und schließt den Anschluss, nur mit öffentlicher Adresse', async () => {
@@ -36,4 +36,27 @@ test('UPnP: öffnet und schließt den Anschluss, nur mit öffentlicher Adresse',
   const got = await p.add(ip, 50123); await p.clear(); u.close(); srv.close(); srv.closeAllConnections();
   if (/^172\.(?!1[6-9]|2\d|3[01])/.test(ip)) return;
   assert.equal(got, '84.1.2.3'); assert.deepEqual(calls, ['GetExternalIPAddress:', 'AddPortMapping:50123', 'DeletePortMapping:50123']); assert.equal(await p.add('8.8.8.8', 50123), '');
+});
+
+// ---------- Regler ----------
+const { Pilot } = await import('../src/pilot.js');
+const good = (p, o = {}) => ({ captured: 60, encoded: 60, received: 60, decoded: 60, loss: 0, rtt: 20, sent: p.rate, avail: 50e6, encMs: 4, heard: true, ...o });
+test('Regler: gute Leitung geht hoch bis zur Grenze und bleibt dort', () => { const p = new Pilot({ cap: 12e6 }); let r; for (let i = 0; i < 60; i++) r = p.tick(good(p)); assert.equal(r.height, 1080); assert.equal(r.rate, 12e6); assert.deepEqual(r.act, []); });
+test('Regler: findet die Grenze einer engen Leitung und bleibt fast verlustfrei', () => {
+  for (const line of [1.5e6, 3e6, 6e6]) { const p = new Pilot({}); let bad = 0, sum = 0; for (let i = 0; i < 180; i++) { const sent = p.rate, loss = Math.max(0, 1 - line / sent); p.tick(good(p, { loss, sent })); if (i > 30) { if (loss > 0.02) bad++; sum += p.rate; } } assert.ok(bad < 12, line + ' schlecht ' + bad); assert.ok(sum / 149 > line * 0.6, line + ' genutzt ' + sum / 149 / line); }
+});
+test('Regler: erkennt jede Stillstand-Stelle', () => {
+  const run = (o, n) => { const p = new Pilot({}); for (let i = 0; i < 5; i++) p.tick(good(p)); const a = []; for (let i = 0; i < n; i++) a.push(...p.tick(good(p, o)).act); return [a, p]; };
+  assert.deepEqual(run({ captured: 0, encoded: 0, received: 0, decoded: 0 }, 15)[0], ['recapture', 'recapture']);
+  assert.deepEqual(run({ captured: 0, encoded: 0, received: 0, decoded: 0, minimized: true }, 15)[0], []);
+  assert.deepEqual(run({ encoded: 0, received: 0, decoded: 0 }, 10)[0], ['kick', 'codec', 'rebuild']);
+  const [a, p] = run({ received: 0, decoded: 0 }, 12); assert.deepEqual(a, ['key', 'ice', 'rebuild']); assert.ok(p.rate < 2.5e6);
+  assert.deepEqual(run({ decoded: 0 }, 9)[0], ['key', 'codec', 'rebuild']);
+  assert.deepEqual(run({ heard: false }, 6)[0], ['key', 'ice']);
+});
+test('Regler: überlasteter PC bekommt 30 Bilder, später wieder 60', () => { const p = new Pilot({}); let r; for (let i = 0; i < 8; i++) r = p.tick(good(p, { captured: 25, encoded: 25 })); assert.equal(r.fps, 30); let seen = 0; for (let i = 0; i < 95; i++) { r = p.tick(good(p, { captured: 30, encoded: 30, encMs: 5 })); seen = Math.max(seen, r.fps); } assert.equal(seen, 60); });
+test('Regler: verwirft der Kodierer Bilder, wird das Bild kleiner statt ruckelig', () => {
+  const p = new Pilot({ start: 4.4e6, cap: 5e6 }); let r; const need = { 1080: 14, 720: 9, 540: 4.5, 360: 2, 270: 1.2 }; // Mbit/s für dieses Bild bei 60 FPS
+  for (let i = 0; i < 12; i++) { const h = r?.height || 720, f = r?.fps || 60, fit = Math.min(1, p.rate / 1e6 / (need[h] * f / 60)); r = p.tick(good(p, { captured: f, encoded: Math.round(f * (fit < 1 ? fit * 0.5 : 1)), received: 9, decoded: 9 })); }
+  assert.ok(r.height <= 540 && r.height >= 360, 'Höhe ' + r.height);
 });

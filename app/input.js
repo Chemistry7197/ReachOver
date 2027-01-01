@@ -65,6 +65,7 @@ function windowsBackend() {
     send: (b) => SendInput(1, b, SIZE) === 1,
     foreground: () => Number(Fg()),
     exists: (h) => !!IsWindow(h),
+    minimized: (h) => !!Iconic(h),
     // Windows lässt nur das Programm Fenster nach vorne holen, das zuletzt eine Eingabe gesendet hat.
     // Deshalb vorher eine unbelegte Taste (0xE8) antippen.
     focus(h) {
@@ -93,6 +94,21 @@ function windowsBackend() {
   };
 }
 
+// Mehr Vorrang für die eigenen Prozesse: Wenn das Spiel PC und Grafikkarte auslastet und die App verdeckt ist,
+// bremst Windows sie sonst aus und das Bild bleibt beim Gast stehen. Geht ohne Admin-Rechte, so weit Windows es zulässt.
+function boostProcesses(pids) {
+  const koffi = require('koffi'), k = koffi.load('kernel32.dll'), g = koffi.load('gdi32.dll');
+  const Open = k.func('intptr_t __stdcall OpenProcess(uint32_t a, int i, uint32_t pid)'), Close = k.func('int __stdcall CloseHandle(intptr_t h)');
+  const Prio = k.func('int __stdcall SetPriorityClass(intptr_t h, uint32_t c)'), Info = k.func('int __stdcall SetProcessInformation(intptr_t h, int c, void *p, uint32_t n)');
+  const Gpu = g.func('int32_t __stdcall D3DKMTSetProcessSchedulingPriorityClass(intptr_t h, int c)');
+  const full = Buffer.alloc(12); full.writeUInt32LE(1, 0); full.writeUInt32LE(5, 4); // Stromspar-Bremse und grobe Zeitgeber aus
+  return pids.map((pid) => {
+    const h = Open(0x1200, 0, pid); if (!Number(h)) return 'zu';
+    const cpu = Prio(h, 0x80), eco = Info(h, 4, full, 12); let gpu = ''; for (const c of [4, 3]) if (Gpu(h, c) === 0) { gpu = c; break; }
+    Close(h); return `cpu${cpu} eco${eco} gpu${gpu || 0}`;
+  });
+}
+
 // Entscheidet, was vom Gast wirklich ankommt.
 class Controller {
   constructor(backend, onState = () => {}) {
@@ -108,7 +124,7 @@ class Controller {
     if (!this.enabled) { this.note('off'); return false; }
     if (this.hwnd && this.b.foreground() !== this.hwnd) {
       this.release();
-      this.note(this.b.exists(this.hwnd) ? 'background' : 'gone');
+      this.note(!this.b.exists(this.hwnd) ? 'gone' : this.b.minimized?.(this.hwnd) ? 'minimized' : 'background');
       return false;
     }
     this.note('ok');
@@ -136,6 +152,10 @@ class Controller {
   handle(m) {
     if (!m || typeof m !== 'object') return false;
     if (m.t === 'release') { this.release(); return true; }
+    if (m.t === 'focus') { // Gast darf nur das freigegebene Spiel nach vorne holen, höchstens alle 3 s
+      if (!this.enabled || !this.hwnd || !this.b.exists(this.hwnd) || Date.now() - (this.focused || 0) < 3000) return false;
+      this.focused = Date.now(); this.b.focus(this.hwnd); this.b.center(this.hwnd); return true;
+    }
     if (!this.check()) return false;
     const int = (n, lim) => (Number.isFinite(n) ? Math.max(-lim, Math.min(lim, Math.round(n))) : 0);
     switch (m.t) {
@@ -170,4 +190,4 @@ class Controller {
     return false;
   }
 }
-module.exports = { SCAN, enc, Controller, windowsBackend };
+module.exports = { SCAN, enc, Controller, windowsBackend, boostProcesses };

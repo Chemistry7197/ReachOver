@@ -1,10 +1,11 @@
 import { Signal } from './signal.js';
+import { Pilot } from './pilot.js';
 import { newCode, prettyCode, localPort, onlyWays, rtcConfig, loadRelay, batcher, ways, MoveReader, preferH264, tuneSdp, presence, discordOn } from './shared.js';
 const $ = (id) => document.getElementById(id);
 const api = window.reach;
 const SITE = 'https://chemistry7197.github.io/ReachOver/';
-const RATE = { 720: 10e6, 1080: 22e6, 1440: 40e6 };
-let sources = [], chosen = null, sig = null, stream = null, code = '', pending = null, guest = null;
+const CAP = { 540: 3e6, 720: 8e6, 1080: 15e6, 1440: 30e6 };
+let sources = [], chosen = null, active = null, sig = null, stream = null, code = '', pending = null, guest = null;
 
 const say = (t) => { $('status').textContent = t; };
 const showState = () => presence(guest?.pc.connectionState === 'connected' ? 'guest' : stream ? 'share' : 'idle');
@@ -18,7 +19,7 @@ async function loadSources() {
   if (!sources.length && !stream) setTimeout(() => { if (!sources.length && !stream) loadSources(); }, 1200); // Windows liefert direkt nach dem Start manchmal noch nichts
 }
 function draw() {
-  if (chosen && !sources.some((s) => s.id === chosen.id)) chosen = null;
+  if (!stream && chosen && !sources.some((s) => s.id === chosen.id)) chosen = null;
   const order = (s) => (s.kind === 'screen' ? 0 : 1);
   $('list').replaceChildren(...sources.sort((a, b) => order(a) - order(b)).map((s) => {
     const b = document.createElement('button'), n = document.createElement('span');
@@ -42,11 +43,27 @@ function choose(s) {
     : 'Dein Freund sieht nur dieses Fenster. Seine Maus und Tastatur wirken nur, solange es vorne ist.';
 }
 
+function watchTrack(v) {
+  v.contentHint = 'motion';
+  v.onended = () => { if (stream?.getVideoTracks()[0] !== v) return; stop(); fail('Die Weitergabe ist zu Ende, weil das Fenster geschlossen wurde.'); };
+}
+// Aufnahme hängt? Dieselbe Quelle still neu aufnehmen, ohne dass jemand klicken muss.
+async function recapture(sender) {
+  const old = stream?.getVideoTracks()[0], top = quality(); if (!old) return;
+  const fresh = (await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: active.id, maxFrameRate: 60, maxWidth: Math.round(top * 21 / 9), maxHeight: top } } })).getVideoTracks()[0];
+  if (!stream || sender.transport?.state === 'closed') return fresh.stop();
+  old.onended = null; stream.removeTrack(old); stream.addTrack(fresh); watchTrack(fresh);
+  await sender.replaceTrack(fresh); old.stop();
+}
+const quality = () => +$('quality').value || 1080;
+
 async function start() {
   fail(); $('start').disabled = true;
   try {
-    await api.select({ id: chosen.id, display: chosen.display });
-    const video = { frameRate: { ideal: 60, max: 60 } };
+    active = chosen;
+    await api.select({ id: active.id, display: active.display });
+    const top = quality();
+    const video = { frameRate: { ideal: 60, max: 60 }, width: { max: Math.round(top * 21 / 9) }, height: { max: top } };
     const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
     if ($('audio').checked) {
       // Ohne Tonausgabe am PC klappt die Aufnahme mit Ton nicht, dann eben ohne.
@@ -57,12 +74,11 @@ async function start() {
     stream = null; $('start').disabled = false;
     return fail('Die Aufnahme ging nicht an. Ist das Spiel minimiert? Hol es nach vorne und lade die Liste neu.');
   }
-  const v = stream.getVideoTracks()[0];
-  v.contentHint = 'motion';
-  v.onended = () => { stop(); fail('Die Weitergabe ist zu Ende, weil das Fenster geschlossen wurde.'); };
+  watchTrack(stream.getVideoTracks()[0]);
   const a = stream.getAudioTracks()[0]; if (a) a.contentHint = 'music';
   $('setup').hidden = true; $('live').hidden = false; $('list').inert = true; $('reload').disabled = true;
-  api.boost(); showState();
+  const boost = () => stream && api.boost().then((t) => t && console.log('Vorrang:', t)).catch(() => {});
+  boost(); setTimeout(boost, 8000); showState(); // zweites Mal, weil der Kodierer erst später startet
   openSignal(); loadRelay();
 }
 
@@ -105,15 +121,24 @@ async function accept() {
   clearTimeout(timer); pending = null; $('ask').hidden = true;
   say('Verbinde mit ' + name + ' …');
   await loadRelay(); if (!stream || guest) return;
-  const pc = new RTCPeerConnection(rtcConfig());
+  return connect(from, name);
+}
+
+let round = 0;
+// Baut die Verbindung auf. Wird auch benutzt, um sie nach einem Stillstand ohne erneutes Fragen neu zu starten.
+async function connect(from, name, pilot) {
+  const pc = new RTCPeerConnection(rtcConfig()), no = ++round;
   const queue = []; let ready = false, was = false, restarts = 0;
-  const g = (guest = { from, pc, name, prev: null, tell: (m) => sig?.send(from, m) });
+  const g = (guest = { from, pc, name, prev: null, fb: null, pilot: pilot || new Pilot({ maxHeight: quality(), cap: CAP[quality()] }), tell: (m) => sig?.send(from, { ...m, n: no }) });
+  const top = quality();
   const add = (c) => pc.addIceCandidate(c).catch(() => {});
   const offer = async (restart) => { await pc.setLocalDescription(restart ? await pc.createOffer({ iceRestart: true }) : undefined); g.tell({ t: 'offer', sdp: pc.localDescription.sdp }); };
+  g.iceRestart = () => offer(true).catch(console.error);
   g.signal = async (m) => {
+    if (m.n && m.n !== no) return; // gehört zu einer früheren Verbindung
     try {
       if (m.t === 'answer' && pc.signalingState === 'have-local-offer') {
-        await pc.setRemoteDescription({ type: 'answer', sdp: tuneSdp(String(m.sdp), 8000) });
+        await pc.setRemoteDescription({ type: 'answer', sdp: tuneSdp(String(m.sdp), 3500) });
         ready = true; for (const c of queue.splice(0)) await add(c);
       } else if (m.t === 'ice' && Array.isArray(m.c)) for (const c of m.c.slice(0, 60)) { if (ready) await add(c); else if (queue.length < 200) queue.push(c); }
     } catch (e) { console.error(e); }
@@ -129,7 +154,8 @@ async function accept() {
   ctl.onmessage = (e) => {
     let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.t === 'ping') return ctl.send(JSON.stringify({ t: 'pong', at: m.at }));
-    if (may() && ['key', 'btn', 'wheel', 'abs', 'release'].includes(m.t)) api.input(m);
+    if (m.t === 'fb') { g.fb = { ...m, at: performance.now() }; return; }
+    if (may() && ['focus', 'key', 'btn', 'wheel', 'abs', 'release'].includes(m.t)) api.input(m);
   };
   const push = batcher((c) => g.tell({ t: 'ice', c }));
   pc.onicecandidate = (e) => {
@@ -152,50 +178,94 @@ async function accept() {
   pc.onconnectionstatechange = () => {
     if (guest !== g) return;
     const st = pc.connectionState;
-    if (st === 'connected') { clearTimeout(retry); restarts = 0; was = true; say(name + ' ist dabei.'); $('guest').hidden = false; api.control($('ctl').checked); showState(); }
+    if (st === 'connected') { g.since = performance.now(); clearTimeout(retry); restarts = 0; was = true; say(name + ' ist dabei.'); $('guest').hidden = false; api.control($('ctl').checked); showState(); }
     if (st === 'disconnected') { lost = Date.now(); api.input({ t: 'release' }); say('Verbindung wackelt, suche neuen Weg …'); clearTimeout(retry); retry = setTimeout(again, 1000); }
     if (st === 'failed') { lost ||= Date.now(); clearTimeout(retry); again(); }
   };
-  const height = +$('quality').value, v = stream.getVideoTracks()[0];
-  const tv = pc.addTransceiver(v, { direction: 'sendonly', streams: [stream], sendEncodings: [{ maxBitrate: RATE[height], maxFramerate: 60, priority: 'high', networkPriority: 'high', scaleResolutionDownBy: Math.max(1, (v.getSettings().height || height) / height) }] });
+  const v = stream.getVideoTracks()[0], h0 = v.getSettings().height || top;
+  const tv = pc.addTransceiver(v, { direction: 'sendonly', streams: [stream], sendEncodings: [{ maxBitrate: g.pilot.rate, maxFramerate: 60, priority: 'high', networkPriority: 'high', scaleResolutionDownBy: Math.max(1, h0 / 720) }] });
+  g.sender = tv.sender;
   preferH264(tv);
   const a = stream.getAudioTracks()[0];
   if (a) pc.addTransceiver(a, { direction: 'sendonly', streams: [stream] });
-  const par = tv.sender.getParameters(); par.degradationPreference = 'maintain-framerate';
-  tv.sender.setParameters(par).catch(() => {});
-  say('Verbinde mit ' + name + ' …');
   await offer();
   g.timer = setInterval(() => stats(g), 1000);
 }
 
 let ctlState = 'off';
+// Nur die Art des Spiels, damit das Handy die passenden Tasten zeigt
+const KINDS = [
+  ['race', /forza|need for speed|\bnfs\b|assetto|beamng|dirt|\bf1\b|wreckfest|the crew|gran turismo|grid|trackmania|mario kart|truck simulator|rally|burnout|snowrunner|project cars|carx|rocket league/i],
+  ['shooter', /siege|counter-strike|\bcs ?2\b|valorant|call of duty|warzone|battlefield|overwatch|apex|fortnite|pubg|halo|doom|destiny|payday|borderlands|left 4 dead|team fortress|tarkov|hunt: showdown|splitgate|the finals|far cry/i],
+  ['jump', /cuphead|hollow knight|celeste|terraria|rayman|super meat|ori and|dead cells|stardew|undertale|brawlhalla|geometry dash|shovel knight|it takes two|unravel|human fall flat|castle crashers|limbo|inside/i],
+  ['walk', /minecraft|grand theft|\bgta\b|roblox|elden ring|witcher|red dead|assassin|skyrim|cyberpunk|ark|rust|valheim|palworld|subnautica|sons of the forest|lego|hogwarts|tomb raider|resident evil|dark souls|no man/i],
+];
+const kindOf = (name) => (active?.kind === 'window' && KINDS.find(([, re]) => re.test(name || ''))?.[0]) || '';
 function tell() {
-  if (guest?.ctl?.readyState === 'open') guest.ctl.send(JSON.stringify({ t: 'state', s: $('ctl').checked ? ctlState : 'off' }));
+  if (guest?.ctl?.readyState === 'open') guest.ctl.send(JSON.stringify({ t: 'state', s: $('ctl').checked ? ctlState : 'off', game: kindOf(active?.name) }));
 }
+// Einmal pro Sekunde messen, regeln und bei Stillstand eingreifen
 async function stats(g) {
-  const r = await g.pc.getStats(); if (guest !== g) return;
-  let out, pair, codec; const all = new Map(); r.forEach((s) => all.set(s.id, s));
+  const r = await g.pc.getStats(); if (guest !== g || g.pc.connectionState !== 'connected') return;
+  let out, src, pair, far; const all = new Map(); r.forEach((s) => all.set(s.id, s));
   for (const s of all.values()) {
     if (s.type === 'outbound-rtp' && s.kind === 'video') out = s;
+    if (s.type === 'media-source' && s.kind === 'video') src = s;
+    if (s.type === 'remote-inbound-rtp' && s.kind === 'video') far = s;
     if (s.type === 'transport' && s.selectedCandidatePairId) pair = all.get(s.selectedCandidatePairId);
   }
   if (!out) return;
-  codec = all.get(out.codecId)?.mimeType?.slice(6) || '';
-  const p = g.prev; g.prev = out;
-  $('s-fps').textContent = `${out.frameWidth || 0}×${out.frameHeight || 0}, ${Math.round(out.framesPerSecond || 0)} FPS`;
-  let encMs = 0;
-  if (p) {
-    $('s-rate').textContent = ((out.bytesSent - p.bytesSent) * 8 / (out.timestamp - p.timestamp) / 1000).toFixed(1) + ' Mbit/s';
-    encMs = (out.totalEncodeTime - p.totalEncodeTime) / Math.max(1, out.framesEncoded - p.framesEncoded) * 1000;
+  const now = { at: performance.now(), frames: src?.frames || 0, enc: out.framesEncoded, encTime: out.totalEncodeTime, bytes: out.bytesSent, fb: g.fb }, p = g.prev; g.prev = now;
+  if (!p) return;
+  const sec = (now.at - p.at) / 1000, d = (a, b) => Math.max(0, Math.round((a - b) / sec));
+  const old = !g.fb && now.at - g.since > 6000; // Gast mit älterer Version meldet nichts zurück
+  const heard = old || !!g.fb && now.at - g.fb.at < 3500, f = g.fb, q = p.fb;
+  const fresh = heard && q && f !== q, got = fresh ? f.pk - q.pk : 0, gone = fresh ? Math.max(0, f.lost - q.lost) : 0;
+  const enc = d(now.enc, p.enc), encMs = (now.encTime - p.encTime) / Math.max(1, now.enc - p.enc) * 1000;
+  const relay = pair && [pair.localCandidateId, pair.remoteCandidateId].some((i) => all.get(i)?.candidateType === 'relay');
+  g.pilot.limit(Math.min(CAP[quality()], f?.cell ? 5e6 : relay ? 8e6 : Infinity)); // Handynetz und Ausweichserver schonen
+  if (relay && !g.soft) { g.soft = true; g.pilot.rate = Math.min(g.pilot.rate, 3e6); }
+  const sent = (now.bytes - p.bytes) * 8 / sec;
+  // Keine neue Rückmeldung in dieser Sekunde ist noch kein Stillstand
+  const rec = fresh ? f.rec - q.rec : heard ? 1 : 0, dec = fresh ? f.dec - q.dec : heard ? 1 : 0;
+  const cmd = g.pilot.tick({
+    captured: d(now.frames, p.frames), encoded: enc, received: rec, decoded: dec, minimized: ctlState === 'minimized', heard: heard || now.at - g.since < 4000,
+    gone: fresh ? gone : undefined, loss: fresh ? gone / Math.max(1, got + gone) : old ? far?.fractionLost || 0 : 0, rtt: (pair?.currentRoundTripTime || far?.roundTripTime || 0) * 1000, sent, avail: pair?.availableOutgoingBitrate || 0, target: out.targetBitrate || 0, encMs,
+  });
+  await apply(g, cmd);
+  const fps = d(now.frames, p.frames) ? `${enc} FPS` : 'Standbild';
+  $('s-fps').textContent = `${out.frameHeight || 0}p, ${fps}`;
+  $('s-rate').textContent = (sent / 1e6).toFixed(1) + ' Mbit/s';
+  $('s-enc').textContent = `${out.powerEfficientEncoder ? 'Grafikkarte' : 'Prozessor'}, ${encMs.toFixed(0)} ms`; $('s-enc').title = out.encoderImplementation || '';
+  $('s-ping').textContent = Math.round((pair?.currentRoundTripTime || 0) * 1000) + ' ms'; $('s-way').textContent = relay ? 'Ausweichserver' : 'direkt';
+  $('tip').textContent = { pc: 'Dein PC kommt nicht hinterher.', pc30: 'Dein PC ist am Limit. Tipp: Begrenze im Spiel die FPS auf 60.', netz: 'Die Leitung hängt, ich suche einen Weg …', schwach: 'Langsame Leitung, das Bild ist kleiner gestellt.' }[cmd.why] || '';
+  if (g.ctl.readyState === 'open') g.ctl.send(JSON.stringify({ t: 'enc', ms: encMs, why: cmd.why }));
+}
+async function apply(g, cmd) {
+  const s = g.sender, par = s.getParameters(), e = par.encodings?.[0]; if (!e) return;
+  const h = stream?.getVideoTracks()[0]?.getSettings().height || 720;
+  let scale = Math.max(1, h / cmd.height); const act = cmd.act;
+  if (act.length) console.warn('Eingriff:', act.join(','), cmd.why, JSON.stringify(g.pilot.still));
+  if (act.includes('kick')) scale *= 1.15; // andere Größe = Kodierer startet neu
+  if (act.includes('codec')) {
+    const now = e.codec?.mimeType || 'video/H264', next = RTCRtpSender.getCapabilities('video').codecs.find((c) => c.mimeType === (now === 'video/H264' ? 'video/VP8' : 'video/H264'));
+    if (next) e.codec = next;
   }
-  $('s-enc').textContent = `${out.powerEfficientEncoder ? 'Grafikkarte' : 'Prozessor'} (${codec}, ${encMs.toFixed(0)} ms)`;
-  $('s-enc').title = out.encoderImplementation || '';
-  if (pair) {
-    $('s-ping').textContent = Math.round((pair.currentRoundTripTime || 0) * 1000) + ' ms';
-    const relay = [pair.localCandidateId, pair.remoteCandidateId].some((i) => all.get(i)?.candidateType === 'relay');
-    $('s-way').textContent = relay ? 'Umweg über Relay' : 'direkt';
+  const key = act.includes('key') || act.includes('codec');
+  if (key || act.length || Math.abs(e.maxBitrate / cmd.rate - 1) > 0.05 || Math.abs(e.scaleResolutionDownBy - scale) > 0.01 || e.maxFramerate !== cmd.fps) {
+    e.maxBitrate = cmd.rate; e.scaleResolutionDownBy = scale; e.maxFramerate = cmd.fps;
+    par.degradationPreference = 'maintain-framerate-and-resolution'; // der Regler entscheidet, nicht der Browser
+    const opt = key ? { encodingOptions: [{ keyFrame: true }] } : undefined;
+    try { await s.setParameters(par, opt); } catch (err) {
+      console.warn('Regler:', err.message); const p2 = s.getParameters(); Object.assign(p2.encodings[0], { maxBitrate: cmd.rate, scaleResolutionDownBy: scale, maxFramerate: cmd.fps }); p2.degradationPreference = 'maintain-framerate'; await s.setParameters(p2).catch(() => {});
+    }
   }
-  if (g.ctl.readyState === 'open') g.ctl.send(JSON.stringify({ t: 'enc', ms: encMs }));
+  if (act.includes('recapture')) await recapture(s).catch((err) => console.warn('Neu aufnehmen:', err.message));
+  if (act.includes('ice')) g.iceRestart();
+  if (act.includes('rebuild') && guest === g) { // Notlösung: Verbindung komplett neu, der Gast bleibt erlaubt
+    clearInterval(g.timer); clearInterval(g.timer2); g.pc.onconnectionstatechange = null; g.pc.close(); say('Verbindung wird erneuert …');
+    const fresh = new Pilot({ maxHeight: quality(), cap: CAP[quality()], start: 1.5e6 }); await connect(g.from, g.name, fresh);
+  }
 }
 
 function dropGuest(msg, why) {
@@ -226,7 +296,7 @@ api.onPanic(() => { if (stream) { stop(); fail('Alles gestoppt.'); } });
 api.onControlState((s, detail) => {
   console.log('Steuerung:', s, detail);
   ctlState = s; tell();
-  if (guest?.pc.connectionState === 'connected') say({ ok: guest.name + ' spielt gerade.', background: 'Steuerung pausiert: Klick wieder ins Spiel, damit ' + guest.name + ' steuern kann.', gone: 'Das Spielfenster ist zu.', off: guest.name + ' schaut nur zu.' }[s] || '');
+  if (guest?.pc.connectionState === 'connected') say({ ok: guest.name + ' spielt gerade.', background: 'Steuerung pausiert: Klick wieder ins Spiel, damit ' + guest.name + ' steuern kann.', minimized: 'Dein Spiel ist minimiert. Hol es wieder nach vorne.', gone: 'Das Spielfenster ist zu.', off: guest.name + ' schaut nur zu.' }[s] || '');
 });
 api.hotkey().then((ok) => { if (!ok) $('hk').textContent = 'hier „Weitergabe beenden“ klicken (Tastenkürzel ist belegt)'; });
 loadSources();

@@ -12,17 +12,27 @@ video{width:100%;height:100%;object-fit:contain;display:block}
 #info{position:absolute;left:50%;bottom:12%;transform:translateX(-50%);background:#1b1424e6;padding:12px 18px;border-radius:12px;text-align:center;max-width:88%;pointer-events:none;z-index:2}
 #menu{position:absolute;z-index:4;right:max(8px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));padding:8px 12px;background:#1b1424b3;font-size:13px}
 #pad{position:absolute;inset:0;z-index:1}
-#stick{position:absolute;left:calc(26px + env(safe-area-inset-left));bottom:26px;width:130px;height:130px;border-radius:50%;background:#1b142466;border:2px solid #ffffff80}
-#stick i{position:absolute;left:35px;top:35px;width:56px;height:56px;border-radius:50%;background:#fffc}
-.tb{position:absolute;width:56px;height:56px;padding:0;border-radius:50%;background:#1b142499;border:2px solid #ffffff80;font-size:12px;color:#fff;display:grid;place-items:center;text-shadow:0 1px 3px #000}
-.tb.on{background:var(--hand);color:var(--hand-ink);text-shadow:none}.tb.big{width:78px;height:78px}
+.stick,.wheel{position:absolute;background:#1b142466;border:2px solid #ffffff80}
+.stick{width:136px;height:136px;border-radius:50%}.stick i{position:absolute;left:38px;top:38px;width:56px;height:56px;border-radius:50%;background:#fffc}
+.wheel{width:min(34vw,290px);height:104px;border-radius:52px;overflow:hidden}
+.wheel i{position:absolute;left:calc(50% - 40px);top:10px;width:80px;height:80px;border-radius:50%;background:#fffc;display:grid;place-items:center;color:#1b1424;font-style:normal;font-weight:700;font-size:20px}
+.wheel::before,.wheel::after{content:"◀";position:absolute;top:36px;left:16px;color:#fff;font-size:22px}.wheel::after{content:"▶";left:auto;right:16px}
+.tb{position:absolute;width:56px;height:56px;padding:0;border-radius:50%;background:#1b142499;border:2px solid #ffffff80;font-size:12px;color:#fff;display:grid;place-items:center;text-shadow:0 1px 3px #000;touch-action:none}
+.tb:hover{background:#1b142499}.tb.on,.tb.on:hover{background:var(--hand);color:var(--hand-ink);text-shadow:none}.tb.big{width:80px;height:80px;font-size:14px}
+.tb.pill{width:72px;height:42px;border-radius:21px}.tb.gas{width:96px;height:150px;border-radius:26px;font-size:17px}.tb.brake{width:92px;height:108px;border-radius:24px;font-size:15px}
+.tb.gas.on{background:var(--go)}.tb.brake.on{background:var(--stop)}
+#quick{position:absolute;z-index:4;left:50%;transform:translateX(-50%);bottom:max(8px,env(safe-area-inset-bottom));padding:8px 14px;background:#1b1424b3;font-size:13px}
+#front{position:absolute;z-index:5;left:50%;top:45%;transform:translate(-50%,-50%);padding:16px 24px;font-size:17px;box-shadow:0 8px 40px #000a}
+#kind{width:auto;padding:7px 10px;font-size:13px;background:var(--raise);border:0;font-weight:600}
+#turn{display:none}@media (orientation:portrait) and (hover:none) and (pointer:coarse){#turn{display:block;position:absolute;z-index:2;left:50%;top:14%;transform:translateX(-50%);background:#1b1424e6;padding:12px 18px;border-radius:12px;white-space:nowrap}}
+@media (max-height:360px){.tb.gas{height:126px}.stick,.wheel{scale:.9;transform-origin:left bottom}}
 </style></head><body>
 <div id="joinview"><header><svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M3 29h12c5 0 6-9 11-9" fill="none" stroke="#ffb27a" stroke-width="6" stroke-linecap="round"/><path d="M37 11H27" fill="none" stroke="#8fe0b4" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="20" r="4" fill="#f6eee9"/></svg><h1>Reach Over</h1><span class="sp"></span><button id="back" hidden>Selbst weitergeben</button></header>
 <form id="form"><h2>Übernimm das Spiel deines Freundes</h2>
 <label>Code<input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-2345" maxlength="9" required></label>
 <label>Dein Name<input id="name" maxlength="24" autocomplete="nickname" placeholder="So sieht dich dein Freund" required></label>
 <button class="main" id="go">Verbinden</button><p id="msg" role="status"></p></form></div>
-<div id="stage" hidden><video id="video" playsinline autoplay></video><div id="pad" hidden><div id="stick"><i></i></div></div><p id="info" hidden></p>
-<button id="menu" hidden>Menü</button>
-<div id="bar"><span id="stats"></span><button id="full">Vollbild</button><button id="mode"></button><button id="touch">Touch-Tasten</button><button id="esc">Esc</button><button id="mute">Ton aus</button><button class="stop" id="leave">Verlassen</button></div></div>
+<div id="stage" hidden><video id="video" playsinline autoplay></video><div id="pad" hidden></div><p id="turn">Dreh dein Handy quer</p><p id="info" hidden></p>
+<button id="menu" hidden>Optionen</button><button id="quick" hidden>Menü antippen</button><button id="front" class="main" hidden>Spiel nach vorne holen</button>
+<div id="bar"><span id="stats"></span><button id="full">Vollbild</button><button id="mode"></button><select id="kind" aria-label="Tastenbelegung" hidden></select><button id="touch">Touch-Tasten</button><button id="esc">Esc</button><button id="mute">Ton aus</button><button class="stop" id="leave">Verlassen</button></div></div>
 <script>/*JS*/</script></body></html>

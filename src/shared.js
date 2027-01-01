@@ -71,7 +71,8 @@ export function preferH264(transceiver) {
 export function tuneSdp(sdp, startKbps) {
   const ids = (re) => [...sdp.matchAll(re)].map((m) => m[1]);
   for (const id of ids(/a=rtpmap:(\d+) (?:H264|VP8|VP9|AV1)\/90000/g)) {
-    const add = `x-google-start-bitrate=${startKbps}`;
+    // Untergrenze: sonst schätzt der Browser die Leitung nach einem Aussetzer auf fast null und das Bild bleibt stehen
+    const add = `x-google-min-bitrate=450;x-google-start-bitrate=${startKbps}`;
     const re = new RegExp(`(a=fmtp:${id} [^\\r\\n]*)`);
     sdp = re.test(sdp) ? sdp.replace(re, `$1;${add}`) : sdp.replace(new RegExp(`(a=rtpmap:${id} [^\\r\\n]*)`), `$1\r\na=fmtp:${id} ${add}`);
   }

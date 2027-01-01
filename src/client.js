@@ -1,3 +1,4 @@
+import { LAYOUTS, drawPad } from './pad.js';
 import { Signal, randomId } from './signal.js';
 import { cleanCode, prettyCode, localPort, onlyWays, rtcConfig, loadRelay, batcher, ways, packMove, presence } from './shared.js';
 const $ = (id) => document.getElementById(id);
@@ -5,7 +6,7 @@ const video = $('video'), stage = $('stage');
 const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;
 let sig, wait, pc, ctl, mv, timer, done = true, rtt = 0, encMs = 0, prev;
 let mode = 'game'; // game = Maus gefangen, pointer = freier Zeiger
-let hostState = 'ok';
+let hostState = 'ok', why = '', layout = 'shooter', chosenPad = false;
 
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* privat */ } } };
 $('name').value = store.get('ro-name') || '';
@@ -31,13 +32,14 @@ $('form').onsubmit = (e) => {
   if (code.length !== 8) return msg('Der Code hat 8 Zeichen.', true);
   store.set('ro-name', name); $('go').disabled = true; done = false; msg('Suche deinen Freund …');
   video.play().catch(() => {}); // Klick nutzen, damit später Ton abgespielt werden darf
-  let asked = false; answered = false; window.reachT0 = performance.now();
+  let asked = false; answered = false; window.reachConnectMs = 0; window.reachT0 = performance.now();
   const s = (sig = new Signal(code, randomId(), { local: localPort(), only: onlyWays(), onMessage: (from, m) => { if (sig === s && from === 'host') onSignal(m); }, onState: (n) => { if (sig === s && n && !answered && !asked) { asked = true; s.send('host', { t: 'hello', name }, 12); } } }));
   wait = setTimeout(() => { console.warn(s.report); end(s.up ? 'Dein Freund ist nicht da. Er muss Reach Over offen haben und auf „Weitergeben“ geklickt haben.' : 'Kein Internet? Prüfe deine Verbindung und versuch es nochmal.'); }, 15000);
 };
 loadRelay();
 
-const queue = []; let ready = false, answered = false;
+const queue = []; let ready = false, answered = false, round = 0;
+const early = []; // Wege, die vor ihrem Angebot ankommen
 async function onSignal(m) {
   if (done || !m) return;
   if (m.t === 'wait') { answered = true; clearTimeout(wait); wait = setTimeout(() => end('Dein Freund hat nicht geantwortet.'), 180000); return pc ? 0 : msg('Gefunden. Dein Freund muss jetzt auf „Erlauben“ klicken …'); }
@@ -45,16 +47,19 @@ async function onSignal(m) {
   if (m.t === 'denied') return end('Dein Freund hat abgelehnt.');
   if (m.t === 'bye') return end('Dein Freund hat die Weitergabe beendet.');
   if (m.t === 'fail') return noWay();
-  if (m.t === 'ice' && Array.isArray(m.c)) { for (const c of m.c) { if (ready) pc.addIceCandidate(c).catch(() => {}); else queue.push(c); } return; }
+  if (m.t === 'ice' && Array.isArray(m.c)) { if (m.n && m.n !== round) { early.push(m); return; } for (const c of m.c) { if (ready) pc.addIceCandidate(c).catch(() => {}); else queue.push(c); } return; }
   if (m.t !== 'offer') return;
   answered = true; clearTimeout(wait);
+  if (pc && m.n && m.n !== round) { const old = pc; pc = null; ready = false; queue.length = 0; prev = null; old.close(); } // Host hat die Verbindung erneuert
+  round = m.n || 0;
   if (!pc) { const mine = sig; await loadRelay(); if (sig !== mine) return; if (!pc) build(); }
   const c = pc;
   try {
     await c.setRemoteDescription({ type: 'offer', sdp: m.sdp });
     await c.setLocalDescription();
-    sig.send('host', { t: 'answer', sdp: c.localDescription.sdp.replace(/(a=fmtp:\d+ minptime=10[^\r\n]*)/g, '$1;stereo=1') });
-    ready = true; for (const i of queue.splice(0)) c.addIceCandidate(i).catch(() => {});
+    sig.send('host', { t: 'answer', n: m.n, sdp: c.localDescription.sdp.replace(/(a=fmtp:\d+ minptime=10[^\r\n]*)/g, '$1;stereo=1') });
+    ready = true; for (const x of early.splice(0)) if (x.n === round) queue.push(...x.c);
+    for (const i of queue.splice(0)) c.addIceCandidate(i).catch(() => {});
   } catch (e) { console.error(e); if (pc === c && c.connectionState === 'new') end('Dein Browser konnte das Bild nicht aufbauen. Probier Chrome oder Edge.'); }
 }
 async function noWay() {
@@ -73,13 +78,13 @@ function build() {
     play();
   };
   c.ondatachannel = (e) => { if (e.channel.label === 'move') mv = e.channel; else { ctl = e.channel; ctl.onmessage = onCtl; } };
-  const push = batcher((l) => sig?.send('host', { t: 'ice', c: l }));
+  const no = round, push = batcher((l) => sig?.send('host', { t: 'ice', n: no, c: l }));
   c.onicecandidate = (e) => { if (e.candidate) push(e.candidate.toJSON()); };
   let lost = setTimeout(() => { if (pc === c && c.connectionState !== 'connected') noWay(); }, 30000);
   c.onconnectionstatechange = () => {
-    if (pc !== c) return;
-    if (c.connectionState === 'connected') { clearTimeout(lost); window.reachConnectMs = performance.now() - window.reachT0; show(); hint(); }
-    if (c.connectionState === 'disconnected') { clearTimeout(lost); info('Verbindung wackelt, suche neuen Weg …'); lost = setTimeout(() => end('Verbindung verloren.'), 25000); }
+    if (pc !== c) { clearTimeout(lost); return; }
+    if (c.connectionState === 'connected') { clearTimeout(lost); window.reachConnectMs ||= performance.now() - window.reachT0; if (stage.hidden) show(); hint(); }
+    if (c.connectionState === 'disconnected') { clearTimeout(lost); info('Verbindung wackelt, suche neuen Weg …'); lost = setTimeout(() => { if (pc === c) end('Verbindung verloren.'); }, 25000); }
   };
 }
 async function play() {
@@ -89,12 +94,13 @@ async function play() {
 function onCtl(e) {
   let m; try { m = JSON.parse(e.data); } catch { return; }
   if (m.t === 'pong') rtt = performance.now() - m.at;
-  if (m.t === 'enc') encMs = m.ms;
-  if (m.t === 'state') { hostState = m.s; hint(); }
+  if (m.t === 'enc') { encMs = m.ms; why = m.why || ''; }
+  if (m.t === 'state') { hostState = m.s; if (m.game && !chosenPad) setLayout(m.game); hint(); }
 }
 function hint() {
   if (stage.hidden) return;
-  if (hostState === 'background') return info('Pause: Dein Freund muss kurz in sein Spiel klicken.');
+  $('front').hidden = !['background', 'minimized'].includes(hostState);
+  if (!$('front').hidden) return info('');
   if (hostState === 'gone') return info('Das Spiel wurde geschlossen.');
   if (hostState === 'off') return info('Du schaust gerade nur zu.');
   if (TOUCH || mode === 'pointer' || document.pointerLockElement) return info('');
@@ -104,13 +110,13 @@ function hint() {
 function show() {
   presence('play'); $('joinview').hidden = true; stage.hidden = false; setMode(mode); setTouch(TOUCH);
   clearInterval(timer); timer = setInterval(stats, 1000);
-  if (TOUCH) { $('bar').classList.add('away'); $('menu').hidden = false; }
+  if (TOUCH) { $('bar').classList.add('away'); $('menu').hidden = $('quick').hidden = false; $('mode').hidden = true; $('esc').hidden = true; }
 }
 function end(text) {
   if (done) return; done = true;
   clearInterval(timer); releaseAll(); presence('idle');
   clearTimeout(wait); const a = pc, s = sig; pc = sig = ctl = mv = null;
-  s?.send('host', { t: 'bye' }); s?.close(); ready = false; queue.length = 0; prev = null; hostState = 'ok';
+  s?.send('host', { t: 'bye' }); s?.close(); ready = false; queue.length = 0; prev = null; hostState = 'ok'; why = ''; chosenPad = false; $('front').hidden = true;
   setTimeout(() => a?.close(), 50);
   video.srcObject = null; if (document.pointerLockElement) document.exitPointerLock(); if (document.fullscreenElement) document.exitFullscreen();
   stage.hidden = true; $('joinview').hidden = false; $('go').disabled = false; info(''); msg(text, true);
@@ -122,16 +128,20 @@ async function stats() {
   const r = await pc.getStats(); let v, pair; const all = new Map(); r.forEach((s) => all.set(s.id, s));
   for (const s of all.values()) { if (s.type === 'inbound-rtp' && s.kind === 'video') v = s; if (s.type === 'transport' && s.selectedCandidatePairId) pair = all.get(s.selectedCandidatePairId); }
   if (!v) return;
+  send({ t: 'fb', rec: v.framesReceived || 0, dec: v.framesDecoded || 0, pk: v.packetsReceived || 0, lost: v.packetsLost || 0, cell: navigator.connection?.type === 'cellular' || undefined });
   const p = prev; prev = v; if (!p) return;
   const per = (k, n) => (v[k] - p[k]) / Math.max(1, v[n] - p[n]) * 1000;
   const buf = per('jitterBufferDelay', 'jitterBufferEmittedCount'), dec = per('totalDecodeTime', 'framesDecoded');
   const net = (pair?.currentRoundTripTime ?? 0) * 1000 || rtt;
   // Eingabe hin + Bild zurück + Kodieren + Puffer + Dekodieren
-  const total = net + encMs + buf + dec;
+  const total = net + encMs + buf + dec, fps = Math.round((v.framesDecoded - p.framesDecoded) / Math.max(0.5, (v.timestamp - p.timestamp) / 1000));
   const relay = pair && [pair.localCandidateId, pair.remoteCandidateId].some((i) => all.get(i)?.candidateType === 'relay');
-  window.reachStats = { net, encMs, buf, dec, total, fps: v.framesPerSecond, lost: v.packetsLost, w: v.frameWidth, h: v.frameHeight, codec: all.get(v.codecId)?.mimeType };
-  $('stats').textContent = `Übertragung ${Math.round(total)} ms · ${Math.round(v.framesPerSecond || 0)} FPS${relay ? ' · Umweg' : ''}`;
+  window.reachStats = { net, encMs, buf, dec, total, fps, lost: v.packetsLost, w: v.frameWidth, h: v.frameHeight, codec: all.get(v.codecId)?.mimeType, why };
+  const note = { still: 'Bild steht still', netz: 'Leitung hängt', pc: 'PC überlastet', pc30: 'PC am Limit', gast: 'Gerät kommt nicht mit', schwach: 'schwache Leitung' }[why];
+  $('stats').textContent = `${Math.round(total)} ms · ${why === 'still' ? '' : fps + ' FPS · '}${v.frameHeight || 0}p${relay ? ' · Umweg' : ''}${note ? ' · ' + note : ''}`;
   $('stats').title = `Netz ${net.toFixed(0)} ms, Kodieren ${encMs.toFixed(0)} ms, Puffer ${buf.toFixed(0)} ms, Dekodieren ${dec.toFixed(0)} ms. Spiel und Monitor kommen dazu.`;
+  // Steht das Bild, obwohl Daten kommen: Anzeige anstoßen
+  if (fps > 0 && video.paused) play();
 }
 
 /* ---------- Eingaben senden ---------- */
@@ -194,7 +204,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) relea
 addEventListener('pagehide', () => { if (!done) end(''); });
 
 /* Leiste */
-function setMode(m) { mode = m; $('mode').textContent = m === 'game' ? 'Maus: Spiel' : 'Maus: Zeiger'; if (m === 'pointer' && locked()) document.exitPointerLock(); if (TOUCH) setTouch(m === 'game'); hint(); }
+function setMode(m) { mode = m; $('mode').textContent = m === 'game' ? 'Maus: Spiel' : 'Maus: Zeiger'; $('quick').textContent = m === 'game' ? 'Menü antippen' : 'Zurück zu den Tasten'; if (m === 'pointer' && locked()) document.exitPointerLock(); if (TOUCH) setTouch(m === 'game'); hint(); }
 $('mode').onclick = () => { setMode(mode === 'game' ? 'pointer' : 'game'); $('mode').blur(); };
 $('full').onclick = async () => {
   $('full').blur();
@@ -213,36 +223,15 @@ $('menu').onclick = () => $('bar').classList.toggle('away');
 $('touch').onclick = () => { setTouch($('pad').hidden); $('touch').blur(); };
 let awake; async function wake() { if (awake) return; try { awake = await navigator.wakeLock?.request('screen'); awake?.addEventListener('release', () => (awake = null)); } catch { /* optional */ } }
 
-/* Touch: links laufen, rechts umsehen */
-function setTouch(on) { $('pad').hidden = !on; $('touch').hidden = TOUCH; releaseAll(); stickKeys(0, 0); }
-const BUTTONS = [ // Name, Aktion, rechts, unten
-  ['Feuer', 'b0', 30, 110, 1], ['Zielen', 'b2', 124, 128], ['Sprung', 'Space', 40, 34], ['Ducken', 'ControlLeft', 112, 50], ['Nachl.', 'KeyR', 184, 60],
-  ['F', 'KeyF', 190, 136], ['E', 'KeyE', 124, 204], ['Q', 'KeyQ', 50, 208], ['Waffe', 'wheel', 192, 210], ['Rennen', 'ShiftLeft', -170, 40], ['Tab', 'Tab', -36, 176], ['Esc', 'Escape', -104, 190],
-];
-for (const [label, act, x, y, big] of BUTTONS) {
-  const b = document.createElement('button'); b.className = 'tb' + (big ? ' big' : ''); b.textContent = label; b.tabIndex = -1;
-  b.style[x < 0 ? 'left' : 'right'] = `calc(${Math.abs(x)}px + env(safe-area-inset-${x < 0 ? 'left' : 'right'}))`; b.style.bottom = y + 'px';
-  const set = (d) => { b.classList.toggle('on', d); if (act === 'wheel') { if (d) send({ t: 'wheel', x: 0, y: 120 }); } else if (act[0] === 'b') btn(+act[1], d); else key(act, d); };
-  let px, py;
-  b.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); b.setPointerCapture(e.pointerId); px = e.clientX; py = e.clientY; set(true); };
-  b.onpointermove = (e) => { if (!b.hasPointerCapture(e.pointerId)) return; moveBy((e.clientX - px) * SENS, (e.clientY - py) * SENS); px = e.clientX; py = e.clientY; }; // beim Schießen weiter zielen
-  b.onpointerup = b.onpointercancel = (e) => { e.stopPropagation(); set(false); };
-  $('pad').append(b);
-}
-const SENS = 2.2, stick = $('stick'), knob = stick.firstElementChild;
-function stickKeys(x, y) { const t = 0.35; key('KeyW', y < -t); key('KeyS', y > t); key('KeyA', x < -t); key('KeyD', x > t); }
-const onStick = (e) => {
-  const r = stick.getBoundingClientRect(); let x = (e.clientX - r.left - r.width / 2) / (r.width / 2), y = (e.clientY - r.top - r.height / 2) / (r.height / 2);
-  const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
-  knob.style.transform = `translate(${x * 38}px,${y * 38}px)`; stickKeys(x, y);
-};
-stick.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); stick.setPointerCapture(e.pointerId); onStick(e); };
-stick.onpointermove = (e) => { if (stick.hasPointerCapture(e.pointerId)) onStick(e); };
-stick.onpointerup = stick.onpointercancel = (e) => { e.stopPropagation(); knob.style.transform = ''; stickKeys(0, 0); };
-let look = null;
-$('pad').onpointerdown = (e) => { if (e.target !== $('pad')) return; play(); wake(); look = { id: e.pointerId, x: e.clientX, y: e.clientY }; $('pad').setPointerCapture(e.pointerId); };
-$('pad').onpointermove = (e) => { if (look?.id !== e.pointerId) return; moveBy((e.clientX - look.x) * SENS, (e.clientY - look.y) * SENS); look.x = e.clientX; look.y = e.clientY; };
-$('pad').onpointerup = $('pad').onpointercancel = (e) => { if (look?.id === e.pointerId) look = null; };
+/* Touch-Tasten: je nach Spielart eine andere Belegung, siehe pad.js */
+const pad = drawPad($('pad'), { key, btn, move: moveBy, wheel: (y) => send({ t: 'wheel', x: 0, y }), awake: () => { play(); wake(); } });
+function setTouch(on) { $('pad').hidden = !on; $('touch').hidden = TOUCH; $('kind').hidden = !TOUCH && !on; releaseAll(); pad.reset(); }
+function setLayout(k) { if (!LAYOUTS[k]) return; layout = k; $('kind').value = k; releaseAll(); pad.show(k); }
+for (const k in LAYOUTS) $('kind').add(new Option('Tasten: ' + LAYOUTS[k].name, k));
+$('kind').onchange = () => { chosenPad = true; store.set('ro-pad', $('kind').value); setLayout($('kind').value); $('kind').blur(); };
+setLayout(LAYOUTS[store.get('ro-pad')] ? store.get('ro-pad') : 'shooter');
+$('quick').onclick = () => setMode(mode === 'game' ? 'pointer' : 'game');
+$('front').onclick = () => { send({ t: 'focus' }); play(); };
 /* Touch im Zeiger-Modus: tippen = klicken, lange drücken = Rechtsklick */
 let tap = null;
 video.addEventListener('pointerdown', (e) => {

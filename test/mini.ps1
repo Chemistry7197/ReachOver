@@ -1,0 +1,4 @@
+# Minimiert ein Fenster anhand des Titels
+param($titel)
+Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class M{public delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]public static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,StringBuilder s,int n);[DllImport("user32.dll")]public static extern bool ShowWindow(IntPtr h,int c);[DllImport("user32.dll")]public static extern bool IsWindowVisible(IntPtr h);public static string Go(string t){string r="nicht gefunden";EnumWindows((h,l)=>{var s=new StringBuilder(300);GetWindowText(h,s,300);if(IsWindowVisible(h)&&s.ToString().StartsWith(t)){ShowWindow(h,6);r="minimiert: "+h;}return true;},IntPtr.Zero);return r;}}'
+[M]::Go($titel)

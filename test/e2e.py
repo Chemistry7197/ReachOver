@@ -54,11 +54,20 @@ try:
     h.wait_for_selector('#ask:not([hidden])');h.click('#yes');m.wait_for_selector('#stage:not([hidden])',timeout=20000);time.sleep(3);m.screenshot(path='/tmp/m1.png')
     n=len(inputs());m.locator('.tb',has_text='Sprung').dispatch_event('pointerdown',{'pointerId':1,'pointerType':'touch'}) if 0 else m.locator('.tb',has_text='Sprung').tap();time.sleep(.4);print('Touch Sprung',[(b[10],b[12]) for b in inputs()[n:]])
     bb=m.locator('#pad').bounding_box();cd=m.context.new_cdp_session(m);n=len(inputs())
-    sb=m.locator('#stick').bounding_box();cx,cy=sb['x']+65,sb['y']+65
+    sb=m.locator('.stick').bounding_box();cx,cy=sb['x']+68,sb['y']+68
     cd.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':cx,'y':cy,'id':1}]});cd.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':cx,'y':cy-50,'id':1}]});time.sleep(.2)
     cd.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':cx,'y':cy-50,'id':1},{'x':450,'y':120,'id':2}]});cd.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':cx,'y':cy-50,'id':1},{'x':500,'y':120,'id':2}]});time.sleep(.2)
     cd.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]});time.sleep(.4)
     print('Touch laufen+umsehen',[(b[0],b[10] if b[0] else struct.unpack_from('<i',b,8)[0],b[12] if b[0] else '') for b in inputs()[n:]])
+    m.evaluate("document.getElementById('kind').value='race';document.getElementById('kind').dispatchEvent(new Event('change'))");time.sleep(.3);m.screenshot(path='/tmp/m_race.png')
+    n=len(inputs());gb=m.locator('.gas').bounding_box();wb=m.locator('.wheel').bounding_box();gx,gy=gb['x']+40,gb['y']+60;wx,wy=wb['x']+wb['width']/2,wb['y']+50
+    T=lambda t,pts:cd.send('Input.dispatchTouchEvent',{'type':t,'touchPoints':pts})
+    G={'x':gx,'y':gy,'id':1};T('touchStart',[G]);T('touchStart',[G,{'x':wx,'y':wy,'id':2}]);T('touchMove',[G,{'x':wx+wb['width']*.14,'y':wy,'id':2}]);time.sleep(1);m.screenshot(path='/tmp/m_race2.png');half=inputs()[n:]
+    T('touchMove',[G,{'x':wx-wb['width']*.4,'y':wy,'id':2}]);time.sleep(.5);full=inputs()[n+len(half):];T('touchEnd',[]);time.sleep(.3)
+    c=lambda L,k,u:sum(1 for b in L if b[0]==1 and b[10]==k and bool(b[12]&2)==u)
+    print('Forza: Gas gedrückt',c(half,0x11,False),'| leicht rechts: D getippt',c(half,0x20,False),'x pro s | voll links: A',c(full,0x1e,False),'x gedrückt, D los | am Ende alles los:',c(inputs()[n:],0x11,True)==1 and c(inputs()[n:],0x1e,True)==c(inputs()[n:],0x1e,False) and c(inputs()[n:],0x20,True)==c(inputs()[n:],0x20,False))
+    for k in('walk','jump','shooter'): m.evaluate(f"document.getElementById('kind').value='{k}';document.getElementById('kind').dispatchEvent(new Event('change'))");time.sleep(.2);m.screenshot(path=f'/tmp/m_{k}.png')
+    m.locator('#quick').tap();time.sleep(.3);n=len(inputs());vb=m.locator('#video').bounding_box();m.touchscreen.tap(vb['x']+vb['width']/2,vb['y']+vb['height']/2);time.sleep(.4);print('Menü antippen: Klick',[(b[0],hex(b[20]|b[21]<<8)) for b in inputs()[n:]]);m.screenshot(path='/tmp/m_menu.png');m.locator('#quick').tap()
     # Panik-Kürzel
     subprocess.run(['xdotool','key','ctrl+alt+x'],env=env);time.sleep(1.5);print('Not-Stopp:',h.inner_text('#error'),'|',m.inner_text('#msg'))
     print('Fehler',errs)
