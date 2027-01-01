@@ -5,30 +5,13 @@ jobs:
   alt:
     runs-on: windows-latest
     timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] } }
     steps:
       - uses: actions/checkout@v4
       - run: npm i --no-save --ignore-scripts playwright-core@1 ws@8; npx playwright-core install chromium-headless-shell
       - run: curl -sSLo Setup.exe https://github.com/Chemistry7197/ReachOver/releases/download/v1.5.0/ReachOver-Setup.exe
+      - run: |
+          mkdir dumps
+          $k='HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Reach Over.exe'
+          New-Item $k -Force | Out-Null; Set-ItemProperty $k DumpFolder "$pwd\dumps"; Set-ItemProperty $k DumpType 1 -Type DWord
       - run: node test/minimieren.mjs Setup.exe 160
-  bau:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - run: npm run dist
-      - uses: actions/upload-artifact@v4
-        with: { name: app, path: dist/ReachOver-Setup.exe }
-  neu:
-    needs: bau
-    runs-on: windows-latest
-    timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8] } }
-    steps:
-      - uses: actions/checkout@v4
-      - run: npm i --no-save --ignore-scripts playwright-core@1 ws@8; npx playwright-core install chromium-headless-shell
-      - uses: actions/download-artifact@v4
-        with: { name: app }
-      - run: node test/minimieren.mjs ReachOver-Setup.exe 160
