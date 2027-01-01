@@ -155,7 +155,7 @@ async function stats() {
   const total = net + encMs + buf + dec, fps = Math.round((v.framesDecoded - p.framesDecoded) / Math.max(0.5, (v.timestamp - p.timestamp) / 1000));
   const relay = pair && [pair.localCandidateId, pair.remoteCandidateId].some((i) => all.get(i)?.candidateType === 'relay');
   window.reachStats = { net, encMs, buf, dec, total, fps, lost: v.packetsLost, w: v.frameWidth, h: v.frameHeight, codec: all.get(v.codecId)?.mimeType, why };
-  const note = { still: 'Bild steht still', netz: 'Leitung hängt', pc: 'PC überlastet', pc30: 'PC am Limit', gast: 'Gerät kommt nicht mit', quelle: 'Spiel ruckelt', schwach: 'schwache Leitung' }[why];
+  const note = { still: 'Bild steht still', netz: 'Leitung hängt', pc: 'PC überlastet', pc30: 'PC am Limit', gast: 'Gerät kommt nicht mit', quelle: 'wenig Bilder vom PC', schwach: 'schwache Leitung' }[why];
   $('stats').textContent = `${Math.round(total)} ms · ${why === 'still' ? '' : fps + ' FPS · '}${v.frameHeight || 0}p${relay ? ' · Umweg' : ''}${note ? ' · ' + note : ''}`;
   $('stats').title = `Netz ${net.toFixed(0)} ms, Kodieren ${encMs.toFixed(0)} ms, Puffer ${buf.toFixed(0)} ms, Dekodieren ${dec.toFixed(0)} ms. Spiel und Monitor kommen dazu.`;
   // Steht das Bild, obwohl Daten kommen: Anzeige anstoßen

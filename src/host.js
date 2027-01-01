@@ -278,7 +278,7 @@ async function stats(g, change) {
   $('s-rate').textContent = (sent / 1e6).toFixed(1).replace('.', ',') + ' Mbit/s';
   $('s-enc').textContent = `${out.powerEfficientEncoder ? 'Grafikkarte' : 'Prozessor'}, ${encMs.toFixed(0)} ms`; $('s-src').textContent = `${d(now.frames, p.frames)} FPS`; $('s-enc').title = out.encoderImplementation || '';
   $('s-ping').textContent = Math.round((pair?.currentRoundTripTime || 0) * 1000) + ' ms'; $('s-way').textContent = relay ? 'Ausweichserver' : 'direkt';
-  $('tip').textContent = { pc: 'Dein PC kommt nicht hinterher.', pc30: 'Dein PC ist am Limit. Tipp: Begrenze im Spiel die FPS auf 60 oder nimm „Flüssig“.', quelle: 'Das Spiel liefert gerade selbst nur wenige Bilder.', netz: 'Die Leitung hängt, ich suche einen Weg …', schwach: 'Langsame Leitung, das Bild ist kleiner gestellt.' }[cmd.why] || (set.fps === 120 && hz < 100 ? `Der Bildschirm deines Gastes zeigt nur ${Math.round(hz)} Bilder pro Sekunde.` : relay && set.rate > 15e6 ? 'Über den Umweg gehen höchstens 15 Mbit/s.' : '');
+  $('tip').textContent = { pc: 'Dein PC kommt nicht hinterher.', pc30: 'Dein PC ist am Limit. Tipp: Begrenze im Spiel die FPS auf 60 oder nimm „Flüssig“.', quelle: 'Vom Spiel kommen gerade nur wenige Bilder an.', netz: 'Die Leitung hängt, ich suche einen Weg …', schwach: 'Langsame Leitung, das Bild ist kleiner gestellt.' }[cmd.why] || (set.fps === 120 && hz < 100 ? `Der Bildschirm deines Gastes zeigt nur ${Math.round(hz)} Bilder pro Sekunde.` : relay && set.rate > 15e6 ? 'Über den Umweg gehen höchstens 15 Mbit/s.' : '');
   if (g.ctl.readyState === 'open') g.ctl.send(JSON.stringify({ t: 'enc', ms: encMs, why: cmd.why }));
 }
 const scaleFor = (h, to) => (h / to < 1.12 ? 1 : h / to); // fast gleich groß: unverändert lassen, das spart Zeit
