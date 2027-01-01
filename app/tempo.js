@@ -30,7 +30,7 @@ function runProbe() {
     const list = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } }).catch(() => []), hwnd = arg('quelle').split(':')[1], source = list.find((s) => s.id.split(':')[1] === hwnd)?.id || arg('quelle');
     const w = new BrowserWindow({ show: false, width: 400, height: 300, webPreferences: { backgroundThrottling: false, sandbox: true, contextIsolation: true } });
     w.webContents.session.setPermissionRequestHandler((_w, _p, cb) => cb(true));
-    w.loadFile(path.join(__dirname, 'tempo.html')).then(() => w.webContents.executeJavaScript(`probe(${JSON.stringify(source)}).catch((e) => ({ error: (e?.name || '') + ': ' + (e?.message || e), seen: ${list.length + ' ' + list.some((s) => s.id === source)}' }))`.replace("seen: ", "seen: '"), true)).then(done, (e) => done({ error: String(e).slice(0, 200) }));
+    w.loadFile(path.join(__dirname, 'tempo.html')).then(() => w.webContents.executeJavaScript(`probe(${JSON.stringify(source)}).catch((e) => ({ error: (e?.name || '') + ': ' + (e?.message || e) }))`, true)).then(done, (e) => done({ error: String(e).slice(0, 200) }));
   });
 }
 
