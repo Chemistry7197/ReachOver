@@ -53,7 +53,7 @@ function choose(s) {
 
 function watchTrack(v) {
   v.contentHint = 'motion';
-  v.onended = () => { if (stream?.getVideoTracks()[0] !== v) return; stop(); fail('Die Weitergabe ist zu Ende, weil das Fenster geschlossen wurde.'); };
+  v.onended = async () => { if (stream?.getVideoTracks()[0] !== v) return; if (pc4.use.tex && await api.noPicture(active.id)) return; stop(); fail('Die Weitergabe ist zu Ende, weil das Fenster geschlossen wurde.'); };
 }
 // Aufnahme hängt? Dieselbe Quelle still neu aufnehmen, ohne dass jemand klicken muss.
 async function recapture(sender, fps = Math.max(60, capNow.fps)) {
@@ -357,8 +357,8 @@ let pc4 = { use: { gpu: 'strong', tex: false } }; // womit die App gerade läuft
 const tempoKey = () => `ro-tempo-${pc4.use.gpu}${pc4.use.tex ? '-t' : ''}`; // Messwerte gelten nur für diese Grafikkarte
 const card = (s) => (/(NVIDIA|GeForce|Radeon|AMD|Intel|Arc)[^,(]*/i.exec(String(s || '').replace(/ANGLE \(\w+, /, '')) || [''])[0].trim();
 function drawTempo() {
-  const b = pc4.best; $('tempo-r').textContent = b ? `${card(b.card) || 'Dein PC'}: 1080p mit ${b.full.fps} FPS, ${Math.round(b.full.ms)} ms pro Bild.` : '';
-  if (b && !keep.get(tempoKey())) keep.set(tempoKey(), { h264: { 1080: b.full.ms, 720: b.small.ms } });
+  const b = pc4.best; $('tempo-r').textContent = b ? `${card(b.card) || 'Dein PC'}: ${b.full.h > 1000 ? 1080 : b.full.h}p mit ${b.full.fps} FPS, ${Math.round(b.full.ms)} ms pro Bild.` : '';
+  if (b && !keep.get(tempoKey())) keep.set(tempoKey(), { h264: { ...(b.full.h > 1000 && { 1080: b.full.ms }), 720: b.small.ms } });
 }
 async function runTempo() {
   if (stream) return; $('tempo').hidden = false; $('tempo-p').value = 0; $('tempo-x').focus(); let r;
@@ -369,7 +369,7 @@ async function runTempo() {
 api.onTempo((n, of) => { $('tempo-p').max = of; $('tempo-p').value = n + 0.3; });
 $('tempo-x').onclick = () => { api.tempoStop(); $('tempo').hidden = true; };
 $('tempo-go').onclick = runTempo;
-let first = loadSources(), resumed = false;
+const first = loadSources(); let resumed = false;
 api.tempo().then(async (t) => { pc4 = t; drawTempo(); await first; if (t.fresh && !resumed && !stream && !sources.some(kindOf)) runTempo(); }); // beim ersten Start, aber nie mitten in ein laufendes Spiel
 // Nach einem Neustart dieselbe Weitergabe fortsetzen
 window.resumeShare = async (id) => { resumed = true; await first; const s = sources.find((x) => x.id === id); if (s && !stream) { choose(s); await start(); } };

@@ -1,7 +1,7 @@
 'use strict';
 // Findet heraus, wie dieser PC am schnellsten aufnimmt und das Bild umwandelt. Jede Möglichkeit läuft in einem eigenen
 // Prozess mit Zeitlimit, damit ein Absturz des Grafiktreibers die App nicht mitreißt.
-const { app, BrowserWindow, screen, ipcMain } = require('electron');
+const { app, BrowserWindow, screen, desktopCapturer } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs'), path = require('path'), os = require('os');
 
@@ -26,10 +26,11 @@ function runProbe() {
   app.setPath('userData', arg('ordner')); const out = arg('ergebnis');
   const done = (r) => { try { fs.writeFileSync(out + '.neu', JSON.stringify(r)); fs.renameSync(out + '.neu', out); } catch { /* zählt dann als Fehlschlag */ } app.exit(0); };
   setTimeout(() => done({ error: 'zu langsam' }), 15000);
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    const list = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } }).catch(() => []), hwnd = arg('quelle').split(':')[1], source = list.find((s) => s.id.split(':')[1] === hwnd)?.id || arg('quelle');
     const w = new BrowserWindow({ show: false, width: 400, height: 300, webPreferences: { backgroundThrottling: false, sandbox: true, contextIsolation: true } });
     w.webContents.session.setPermissionRequestHandler((_w, _p, cb) => cb(true));
-    w.loadFile(path.join(__dirname, 'tempo.html')).then(() => w.webContents.executeJavaScript(`probe(${JSON.stringify(arg('quelle'))})`, true)).then(done, (e) => done({ error: String(e).slice(0, 200) }));
+    w.loadFile(path.join(__dirname, 'tempo.html')).then(() => w.webContents.executeJavaScript(`probe(${JSON.stringify(source)}).catch((e) => ({ error: (e?.name || '') + ': ' + (e?.message || e) }))`, true)).then(done, (e) => done({ error: String(e).slice(0, 200) }));
   });
 }
 
@@ -58,7 +59,7 @@ async function test(win, step) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reachover-')), d = screen.getDisplayMatching(win.getBounds()), k = d.scaleFactor;
   // Ein bewegtes Fenster in echter Größe, das wie ein Spiel aufgenommen wird
   const size = { width: Math.min(d.bounds.width, Math.round(1920 / k)), height: Math.min(d.bounds.height, Math.round(1080 / k)) };
-  const stage = new BrowserWindow({ ...size, x: d.bounds.x, y: d.bounds.y, frame: false, show: false, focusable: false, skipTaskbar: true, resizable: false, backgroundColor: '#1b1424', title: 'Reach Over Leistungstest', webPreferences: { backgroundThrottling: false, sandbox: true } });
+  const stage = new BrowserWindow({ ...size, x: d.bounds.x, y: d.bounds.y, frame: false, show: false, resizable: false, backgroundColor: '#1b1424', title: 'Reach Over Leistungstest', webPreferences: { backgroundThrottling: false, sandbox: true } });
   try {
     await stage.loadFile(path.join(__dirname, 'tempo.html'), { hash: 'bild' }); stage.showInactive(); win.moveTop(); win.focus();
     await new Promise((r) => setTimeout(r, 600));
