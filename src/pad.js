@@ -21,7 +21,6 @@ export const LAYOUTS = {
   ] },
 };
 const MOVE = { wasd: ['KeyW', 'KeyS', 'KeyA', 'KeyD'], arrows: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'] };
-const SENS = 2.2;
 
 // Lenken mit Gefühl: Die Tastatur kennt nur "ganz" oder "gar nicht". Kleine Ausschläge werden deshalb schnell getippt.
 export class Steer {
@@ -35,21 +34,36 @@ export class Steer {
 }
 
 export function drawPad(root, io) {
-  let tilt = null;
+  let tilt = null, editing = false, layout = '', drag = null;
+  // Tasten verschieben: im Bearbeiten-Modus lässt sich jede Taste mit dem Finger ziehen
+  const spots = () => io.load() || {};
+  root.addEventListener('pointerdown', (v) => {
+    if (!editing) return; v.stopPropagation(); v.preventDefault(); if (drag) return;
+    const e = [...root.children].find((c) => c !== root && c.contains(v.target)); if (!e) return;
+    const [dx, dy] = (spots()[layout]?.[e.dataset.n] || [0, 0]); drag = { e, id: v.pointerId, x: v.clientX - dx, y: v.clientY - dy }; root.setPointerCapture(v.pointerId);
+  }, true);
+  root.addEventListener('pointermove', (v) => {
+    if (!editing) return; v.stopPropagation(); if (drag?.id !== v.pointerId) return;
+    const old = drag.e.style.translate; drag.at = [Math.round(v.clientX - drag.x), Math.round(v.clientY - drag.y)]; drag.e.style.translate = drag.at.map((n) => n + 'px').join(' ');
+    const r = drag.e.getBoundingClientRect(); if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) { drag.e.style.translate = old; drag.at = drag.ok; } else drag.ok = drag.at;
+  }, true);
+  const drop = (v) => { if (!editing) return; v.stopPropagation(); if (drag?.id !== v.pointerId) return; if (drag.ok) { const all = spots(); (all[layout] ||= {})[drag.e.dataset.n] = drag.ok; io.save(all); } drag = null; };
+  root.addEventListener('pointerup', drop, true); root.addEventListener('pointercancel', drop, true);
+  root.addEventListener('click', (v) => { if (editing) { v.stopPropagation(); v.preventDefault(); } }, true);
   const steer = new Steer(io.key);
   const el = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; if (text) e.innerText = text; return e; };
   const hold = (e, down, move, up) => {
-    e.onpointerdown = (v) => { v.preventDefault(); v.stopPropagation(); e.setPointerCapture(v.pointerId); io.awake(); down(v); };
+    e.onpointerdown = (v) => { v.preventDefault(); v.stopPropagation(); e.setPointerCapture(v.pointerId); io.awake(); io.buzz(); down(v); };
     e.onpointermove = (v) => { if (e.hasPointerCapture(v.pointerId)) move?.(v); };
     e.onpointerup = e.onpointercancel = (v) => { v.stopPropagation(); up(v); };
   };
-  const place = (e, side, x, y) => { e.style[side === 'l' ? 'left' : 'right'] = `calc(${x}px + env(safe-area-inset-${side === 'l' ? 'left' : 'right'}))`; if (y < 0) e.style.top = `calc(${-y}px + env(safe-area-inset-top))`; else e.style.bottom = y + 'px'; root.append(e); };
+  const place = (e, side, x, y) => { e.style[side === 'l' ? 'left' : 'right'] = `calc(${x}px + env(safe-area-inset-${side === 'l' ? 'left' : 'right'}))`; if (y < 0) e.style.top = `calc(${-y}px + env(safe-area-inset-top))`; else e.style.bottom = y + 'px'; e.dataset.n = root.children.length; const p = spots()[layout]?.[e.dataset.n]; if (p) e.style.translate = p.map((n) => n + 'px').join(' '); root.append(e); };
 
   function act(code, d) { for (const c of code.split('+')) { if (c === 'wheel') { if (d) io.wheel(120); } else if (/^b\d$/.test(c)) io.btn(+c[1], d); else io.key(c, d); } }
   function button([text, code, side, x, y, form], look) {
     const b = el('button', 'tb ' + (form || ''), text); b.tabIndex = -1; let px, py;
     hold(b, (v) => { px = v.clientX; py = v.clientY; b.classList.add('on'); act(code, true); },
-      look ? (v) => { io.move((v.clientX - px) * SENS, (v.clientY - py) * SENS); px = v.clientX; py = v.clientY; } : null, // beim Schießen weiter zielen
+      look ? (v) => { io.move((v.clientX - px) * io.speed(), (v.clientY - py) * io.speed()); px = v.clientX; py = v.clientY; } : null, // beim Schießen weiter zielen
       () => { b.classList.remove('on'); act(code, false); });
     place(b, side, x, y);
   }
@@ -81,13 +95,13 @@ export function drawPad(root, io) {
   function lookArea() {
     let id = null, x, y; const mine = (v) => v.pointerId === id;
     root.onpointerdown = (v) => { if (v.target !== root || id !== null) return; io.awake(); id = v.pointerId; x = v.clientX; y = v.clientY; root.setPointerCapture(id); };
-    root.onpointermove = (v) => { if (!mine(v)) return; io.move((v.clientX - x) * SENS, (v.clientY - y) * SENS); x = v.clientX; y = v.clientY; };
+    root.onpointermove = (v) => { if (!mine(v)) return; io.move((v.clientX - x) * io.speed(), (v.clientY - y) * io.speed()); x = v.clientX; y = v.clientY; };
     root.onpointerup = root.onpointercancel = (v) => { if (mine(v)) id = null; };
   }
   function reset() { if (tilt) { removeEventListener('deviceorientation', tilt); tilt = null; } steer.stop(); for (const b of root.querySelectorAll('.on')) b.classList.remove('on'); }
   function show(name) {
-    reset(); root.replaceChildren(); root.onpointerdown = root.onpointermove = root.onpointerup = root.onpointercancel = null;
+    reset(); layout = name; root.replaceChildren(); root.onpointerdown = root.onpointermove = root.onpointerup = root.onpointercancel = null;
     const l = LAYOUTS[name]; if (l.steer) wheel(); if (l.stick) stick(l.stick); if (l.look) lookArea(); for (const b of l.buttons) button(b, l.look);
   }
-  return { show, reset };
+  return { show, reset, edit(on) { reset(); editing = on; root.classList.toggle('edit', on); }, restore() { const all = spots(); delete all[layout]; io.save(all); show(layout); } };
 }

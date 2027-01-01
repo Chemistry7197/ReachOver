@@ -1,17 +1,22 @@
 import { LAYOUTS, drawPad } from './pad.js';
 import { Signal, randomId } from './signal.js';
+import { guestKeys, proof } from './trust.js';
+import { Gamepads } from './gamepad.js';
 import { cleanCode, prettyCode, localPort, onlyWays, rtcConfig, loadRelay, batcher, ways, packMove, presence } from './shared.js';
 const $ = (id) => document.getElementById(id);
 const video = $('video'), stage = $('stage');
-const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;
+const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches; document.body.classList.toggle('touch', TOUCH);
 let sig, wait, pc, ctl, mv, timer, done = true, rtt = 0, encMs = 0, prev;
 let mode = 'game'; // game = Maus gefangen, pointer = freier Zeiger
+let room = '', byUser = false, tries = 0, again = 0; // für das automatische Neuverbinden
 let hostState = 'ok', why = '', layout = 'shooter', chosenPad = false;
 
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* privat */ } } };
 $('name').value = store.get('ro-name') || '';
 const fromLink = cleanCode((/(?:^#|[#&]code=)([2-9A-Za-z-]{8,9})(?:&|$)/.exec(location.hash) || [])[1]);
-if (fromLink.length === 8) $('code').value = prettyCode(fromLink);
+const lastCode = cleanCode(store.get('ro-last') || '');
+if (fromLink.length === 8 || lastCode.length === 8) $('code').value = prettyCode(fromLink.length === 8 ? fromLink : lastCode);
+let device = store.get('ro-dev'); if (!/^[0-9a-f]{16}$/.test(device || '')) store.set('ro-dev', device = randomId());
 $('code').oninput = (e) => { if (e.inputType !== 'deleteContentBackward') $('code').value = prettyCode(cleanCode($('code').value)); };
 if (window.inApp) { $('back').hidden = false; $('back').onclick = () => { location.href = 'host.html' + location.hash; }; }
 
@@ -30,11 +35,11 @@ $('form').onsubmit = (e) => {
   e.preventDefault();
   const code = cleanCode($('code').value), name = $('name').value.trim();
   if (code.length !== 8) return msg('Der Code hat 8 Zeichen.', true);
-  store.set('ro-name', name); $('go').disabled = true; done = false; msg('Suche deinen Freund …');
+  store.set('ro-name', name); room = code; byUser = false; $('go').disabled = true; done = false; msg('Suche deinen Freund …');
   video.play().catch(() => {}); // Klick nutzen, damit später Ton abgespielt werden darf
   let asked = false; answered = false; window.reachConnectMs = 0; window.reachT0 = performance.now();
-  const s = (sig = new Signal(code, randomId(), { local: localPort(), only: onlyWays(), onMessage: (from, m) => { if (sig === s && from === 'host') onSignal(m); }, onState: (n) => { if (sig === s && n && !answered && !asked) { asked = true; s.send('host', { t: 'hello', name }, 12); } } }));
-  wait = setTimeout(() => { console.warn(s.report); end(s.up ? 'Dein Freund ist nicht da. Er muss Reach Over offen haben und auf „Weitergeben“ geklickt haben.' : 'Kein Internet? Prüfe deine Verbindung und versuch es nochmal.'); }, 15000);
+  const s = (sig = new Signal(code, randomId(), { local: localPort(), only: onlyWays(), onMessage: (from, m) => { if (sig === s && from === 'host') onSignal(m); }, onState: (n) => { if (sig === s && n && !answered && !asked) { asked = true; s.send('host', { t: 'hello', name, dev: device, id: guestKeys.get(code)?.id }, 12); } } }));
+  wait = setTimeout(() => { console.warn(s.report); end(s.up ? 'Dein Freund ist nicht da. Er muss Reach Over offen haben und auf „Weitergeben“ geklickt haben.' : 'Kein Internet? Prüfe deine Verbindung und versuch es nochmal.', tries > 0); }, 15000);
 };
 loadRelay();
 
@@ -42,7 +47,7 @@ const queue = []; let ready = false, answered = false, round = 0;
 const early = []; // Wege, die vor ihrem Angebot ankommen
 async function onSignal(m) {
   if (done || !m) return;
-  if (m.t === 'wait') { answered = true; clearTimeout(wait); wait = setTimeout(() => end('Dein Freund hat nicht geantwortet.'), 180000); return pc ? 0 : msg('Gefunden. Dein Freund muss jetzt auf „Erlauben“ klicken …'); }
+  if (m.t === 'wait') { answered = true; clearTimeout(wait); wait = setTimeout(() => end('Dein Freund hat nicht geantwortet.'), 180000); return pc ? 0 : msg(m.auto ? 'Gefunden, verbinde …' : 'Gefunden. Dein Freund muss jetzt auf „Erlauben“ klicken …'); }
   if (m.t === 'busy') return end('Da spielt gerade schon jemand mit.');
   if (m.t === 'denied') return end('Dein Freund hat abgelehnt.');
   if (m.t === 'bye') return end('Dein Freund hat die Weitergabe beendet.');
@@ -57,7 +62,8 @@ async function onSignal(m) {
   try {
     await c.setRemoteDescription({ type: 'offer', sdp: m.sdp });
     await c.setLocalDescription();
-    sig.send('host', { t: 'answer', n: m.n, sdp: c.localDescription.sdp.replace(/(a=fmtp:\d+ minptime=10[^\r\n]*)/g, '$1;stereo=1') });
+    const k = guestKeys.get(room), mac = k ? await proof(k.key, m.sdp, c.localDescription.sdp) : undefined;
+    sig.send('host', { t: 'answer', n: m.n, mac, sdp: c.localDescription.sdp.replace(/(a=fmtp:\d+ minptime=10[^\r\n]*)/g, '$1;stereo=1') });
     ready = true; for (const x of early.splice(0)) if (x.n === round) queue.push(...x.c);
     for (const i of queue.splice(0)) c.addIceCandidate(i).catch(() => {});
   } catch (e) { console.error(e); if (pc === c && c.connectionState === 'new') end('Dein Browser konnte das Bild nicht aufbauen. Probier Chrome oder Edge.'); }
@@ -84,7 +90,7 @@ function build() {
   c.onconnectionstatechange = () => {
     if (pc !== c) { clearTimeout(lost); return; }
     if (c.connectionState === 'connected') { clearTimeout(lost); window.reachConnectMs ||= performance.now() - window.reachT0; if (stage.hidden) show(); hint(); }
-    if (c.connectionState === 'disconnected') { clearTimeout(lost); info('Verbindung wackelt, suche neuen Weg …'); lost = setTimeout(() => { if (pc === c) end('Verbindung verloren.'); }, 25000); }
+    if (c.connectionState === 'disconnected') { clearTimeout(lost); info('Verbindung wackelt, suche neuen Weg …'); lost = setTimeout(() => { if (pc === c) end('Verbindung verloren.', true); }, 25000); }
   };
 }
 async function play() {
@@ -93,6 +99,7 @@ async function play() {
 
 function onCtl(e) {
   let m; try { m = JSON.parse(e.data); } catch { return; }
+  if (m.t === 'trust' && typeof m.id === 'string') guestKeys.set(room, { id: m.id, key: m.key });
   if (m.t === 'pong') rtt = performance.now() - m.at;
   if (m.t === 'enc') { encMs = m.ms; why = m.why || ''; }
   if (m.t === 'state') { hostState = m.s; if (m.game && !chosenPad) setLayout(m.game); hint(); }
@@ -108,19 +115,24 @@ function hint() {
 }
 
 function show() {
-  presence('play'); $('joinview').hidden = true; stage.hidden = false; setMode(mode); setTouch(TOUCH);
-  clearInterval(timer); timer = setInterval(stats, 1000);
+  presence('play'); tries = 0; store.set('ro-last', room); $('joinview').hidden = true; stage.hidden = false; setMode(mode); setTouch(TOUCH);
+  clearInterval(timer); timer = setInterval(stats, 1000); gamepads.start(); if (gamepads.name) padOn(gamepads.name);
   if (TOUCH) { $('bar').classList.add('away'); $('menu').hidden = $('quick').hidden = false; $('mode').hidden = true; $('esc').hidden = true; }
 }
-function end(text) {
+let dropped = false; // Handy war gesperrt oder App im Hintergrund
+function end(text, lost) {
   if (done) return; done = true;
-  clearInterval(timer); releaseAll(); presence('idle');
+  clearInterval(timer); gamepads.stop(); editPad(false); releaseAll(); presence('idle');
   clearTimeout(wait); const a = pc, s = sig; pc = sig = ctl = mv = null;
   s?.send('host', { t: 'bye' }); s?.close(); ready = false; queue.length = 0; prev = null; hostState = 'ok'; why = ''; chosenPad = false; $('front').hidden = true;
   setTimeout(() => a?.close(), 50);
   video.srcObject = null; if (document.pointerLockElement) document.exitPointerLock(); if (document.fullscreenElement) document.exitFullscreen();
   stage.hidden = true; $('joinview').hidden = false; $('go').disabled = false; info(''); msg(text, true);
+  // Abgerissen statt beendet? Gemerkte Geräte verbinden sich von selbst wieder.
+  clearTimeout(again);
+  if (lost && !byUser && guestKeys.get(room) && tries < 5) { tries++; msg(text + ' Verbinde gleich neu …'); again = setTimeout(() => { if (done && !document.hidden) $('form').requestSubmit(); }, 2500); }
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && dropped && done && guestKeys.get(room)) { dropped = false; $('form').requestSubmit(); } });
 
 async function stats() {
   if (!pc) return;
@@ -201,7 +213,7 @@ addEventListener('keydown', (e) => { if (!active()) return; e.preventDefault(); 
 addEventListener('keyup', (e) => { if (!stage.hidden) { e.preventDefault(); key(e.code, false); } });
 addEventListener('blur', releaseAll);
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
-addEventListener('pagehide', () => { if (!done) end(''); });
+addEventListener('pagehide', () => { if (!done) { dropped = !stage.hidden; end(''); } });
 
 /* Leiste */
 function setMode(m) { mode = m; $('mode').textContent = m === 'game' ? 'Maus: Spiel' : 'Maus: Zeiger'; $('quick').textContent = m === 'game' ? 'Menü antippen' : 'Zurück zu den Tasten'; if (m === 'pointer' && locked()) document.exitPointerLock(); if (TOUCH) setTouch(m === 'game'); hint(); }
@@ -218,13 +230,27 @@ $('full').onclick = async () => {
 };
 $('esc').onclick = () => { $('esc').blur(); send({ t: 'key', c: 'Escape', d: true }); setTimeout(() => send({ t: 'key', c: 'Escape', d: false }), 60); };
 $('mute').onclick = () => { video.muted = !video.muted; $('mute').textContent = video.muted ? 'Ton an' : 'Ton aus'; $('mute').blur(); };
-$('leave').onclick = () => end('Du hast das Spiel verlassen.');
+$('leave').onclick = () => { byUser = true; end('Du hast das Spiel verlassen.'); };
 $('menu').onclick = () => $('bar').classList.toggle('away');
 $('touch').onclick = () => { setTouch($('pad').hidden); $('touch').blur(); };
 let awake; async function wake() { if (awake) return; try { awake = await navigator.wakeLock?.request('screen'); awake?.addEventListener('release', () => (awake = null)); } catch { /* optional */ } }
 
 /* Touch-Tasten: je nach Spielart eine andere Belegung, siehe pad.js */
-const pad = drawPad($('pad'), { key, btn, move: moveBy, wheel: (y) => send({ t: 'wheel', x: 0, y }), awake: () => { play(); wake(); } });
+const set = { speed: +store.get('ro-speed') || 1, size: +store.get('ro-size') || 1, alpha: +store.get('ro-alpha') || 1 };
+const wheelBy = (y) => send({ t: 'wheel', x: 0, y });
+const pad = drawPad($('pad'), {
+  key, btn, move: moveBy, wheel: wheelBy, awake: () => { play(); wake(); }, speed: () => 2.2 * set.speed, buzz: () => navigator.vibrate?.(8),
+  load: () => { try { return JSON.parse(store.get('ro-spots')); } catch { return null; } }, save: (v) => store.set('ro-spots', JSON.stringify(v)),
+});
+for (const k in set) { // Regler im Optionen-Menü
+  const e = $(k), apply = () => { set[k] = +e.value; $('stage').style.setProperty('--' + k, set[k]); }; e.value = set[k]; apply(); e.oninput = () => { apply(); store.set('ro-' + k, e.value); };
+}
+function editPad(on) { if (on) { setMode('game'); setTouch(true); $('bar').classList.add('away'); } pad.edit(on); $('editbar').hidden = !on; $('quick').hidden = on || !TOUCH; $('menu').hidden = on || !TOUCH; }
+$('edit').onclick = () => editPad(true); $('done').onclick = () => editPad(false); $('restore').onclick = () => pad.restore();
+
+/* Controller */
+const padOn = (name) => { info(name ? 'Controller erkannt' : ''); setTimeout(hint, 1800); if (TOUCH && mode === 'game') setTouch(!name); };
+const gamepads = new Gamepads({ key, btn, move: moveBy, wheel: wheelBy, layout: () => layout, active: () => !stage.hidden && !document.hidden, speed: () => set.speed, on: (n) => { if (!stage.hidden) padOn(n); } });
 function setTouch(on) { $('pad').hidden = !on; $('touch').hidden = TOUCH; $('kind').hidden = !TOUCH && !on; releaseAll(); pad.reset(); }
 function setLayout(k) { if (!LAYOUTS[k]) return; layout = k; $('kind').value = k; releaseAll(); pad.show(k); }
 for (const k in LAYOUTS) $('kind').add(new Option('Tasten: ' + LAYOUTS[k].name, k));

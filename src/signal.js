@@ -1,6 +1,6 @@
 // Vermittlung: bringt Host und Gast zusammen, ohne dass dafür schon eine Direktverbindung nötig ist.
 // Jede Nachricht geht verschlüsselt über mehrere Server gleichzeitig; die erste Kopie zählt.
-// Supabase und ntfy laufen über normales HTTPS (Port 443), das auch strenge Netze durchlassen.
+// Supabase läuft über normales HTTPS (Port 443), das auch strenge Netze durchlassen.
 // Der Schlüssel entsteht aus dem Code, die Server sehen also weder Code noch Inhalt.
 const enc = new TextEncoder(), dec = new TextDecoder();
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
@@ -50,28 +50,6 @@ class SupaLine extends Line { // Supabase Realtime: reiner Rundruf im Raum, es w
   send(to, text) { this.put(this.room, 'broadcast', { type: 'broadcast', event: 'm', payload: { to, text } }); }
 }
 
-class NtfyLine extends Line { // ntfy.sh: normale Webanfragen, geht auch wo WebSockets gesperrt sind. Sparsam nutzen.
-  constructor(room, me, url, ...cb) { super(...cb); this.room = room; this.me = me; this.url = url; this.backup = true; }
-  topic(id) { return `${this.url}/ro2${this.room}${id}`; }
-  async open() {
-    if (this.dead) return;
-    const stop = (this.stop = new AbortController()), slow = setTimeout(() => stop.abort(), 9000);
-    try {
-      const r = await fetch(this.topic(this.me) + '/json', { signal: stop.signal, cache: 'no-store' });
-      if (!r.ok) throw new Error(r.status);
-      const rd = r.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = '';
-      for (;;) {
-        const { value, done } = await rd.read(); if (done) break;
-        buf += value; const rows = buf.split('\n'); buf = rows.pop();
-        for (const row of rows) { let m; try { m = JSON.parse(row); } catch { continue; } if (m.event === 'open') { clearTimeout(slow); this.set(true); } else if (m.event === 'message') this.onData(m.message); }
-      }
-    } catch { /* neuer Versuch */ }
-    clearTimeout(slow); this.set(false); this.again();
-  }
-  send(to, text) { fetch(this.topic(to) + '?cache=no&firebase=no', { method: 'POST', body: text }).then(async (r) => { if (!r.ok) this.error = r.status + ' ' + (await r.text()).slice(0, 120); }).catch((e) => { this.error = e.message; }); }
-  close() { super.close(); setTimeout(() => this.stop?.abort(), 300); }
-}
-
 class MqttLine extends Line { // öffentlicher MQTT-Server, sehr kleiner Client (nur QoS 0)
   constructor(room, me, url, ...cb) { super(...cb); this.room = room; this.me = me; this.url = url; }
   topic(id) { return `reachover2/${this.room}/${id}`; }
@@ -103,7 +81,6 @@ class MqttLine extends Line { // öffentlicher MQTT-Server, sehr kleiner Client 
 const SUPA = 'wss://avysqgezyzopczzwodjo.supabase.co/realtime/v1/websocket?apikey=sb_publishable_eFAnYMPdObfqZVaZnsw34A_H3GDCHkj&vsn=1.0.0';
 const WAYS = {
   supabase: (r, me, cb) => new SupaLine(r, me, SUPA, ...cb),
-  ntfy: (r, me, cb) => new NtfyLine(r, me, 'https://ntfy.sh', ...cb),
   emqx: (r, me, cb) => new MqttLine(r, me, 'wss://broker.emqx.io:8084/mqtt', ...cb),
   hivemq: (r, me, cb) => new MqttLine(r, me, 'wss://broker.hivemq.com:8884/mqtt', ...cb),
 };
@@ -123,7 +100,7 @@ export class Signal {
     });
   }
   get up() { return this.lines.filter((l) => l.up).length; }
-  get report() { return this.lines.map((l) => l.name + (l.up ? (l.error ? ' gestört' : ' ok') : ' blockiert')).join(', ') || 'nicht gestartet'; }
+  get report() { return this.lines.map((l) => l.name + (l.up ? ' ok' : ' blockiert')).join(', ') || 'nicht gestartet'; }
   async post(to, obj, n = 0) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, await pack(obj)));
@@ -132,7 +109,6 @@ export class Signal {
     let use = this.lines.filter((l) => l.up); this.size = Math.max(this.size || 0, text.length);
     if (n < 2) {
       const known = use.filter((l) => this.heard.get(to)?.has(l)); if (known.length) use = known;
-      const main = use.filter((l) => !l.backup); if (main.length) use = main;
     }
     for (const l of use) try { l.send(to, text); } catch { /* nächster Versuch folgt */ }
   }

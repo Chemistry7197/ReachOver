@@ -19,7 +19,12 @@ jobs:
         run: node test/windows.mjs
         timeout-minutes: 6
       - uses: actions/upload-artifact@v4
-        with: { name: app, path: dist/ReachOver-Setup.exe }
+        with:
+          name: app
+          path: |
+            dist/ReachOver-Setup.exe
+            dist/ReachOver-Setup.exe.blockmap
+            dist/latest.yml
   vermittlung:
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -62,8 +67,19 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           v="v$(node -p "require('./package.json').version")"
-          gh release view "$v" >/dev/null 2>&1 || gh release create "$v" ReachOver-Setup.exe --target "$GITHUB_SHA" --title "Reach Over $v" --notes "ReachOver-Setup.exe installiert sich einmal in Sekunden, ohne Admin-Rechte. Die Datei ist nicht signiert, deshalb kann Windows beim ersten Start warnen."
+          gh release view "$v" >/dev/null 2>&1 || gh release create "$v" ReachOver-Setup.exe ReachOver-Setup.exe.blockmap latest.yml --target "$GITHUB_SHA" --title "Reach Over $v" --notes "ReachOver-Setup.exe installiert sich einmal in Sekunden, ohne Admin-Rechte. Die Datei ist nicht signiert, deshalb kann Windows beim ersten Start warnen."
       - uses: actions/upload-pages-artifact@v3
         with: { path: web }
       - id: d
         uses: actions/deploy-pages@v4
+  aktualisierung: # Installiert eine künstlich alte Version und prüft, ob sie sich selbst erneuert
+    needs: veroeffentlichen
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm version 0.9.0 --no-git-tag-version && npm run dist
+      - run: node test/update.mjs

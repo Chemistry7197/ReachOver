@@ -1,4 +1,4 @@
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#1b1424"><title>Reach Over</title><style>/*CSS*/
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#1b1424"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon-512.png"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><title>Reach Over</title><style>/*CSS*/
 body{overflow:hidden;overscroll-behavior:none}
 #joinview{min-height:100%;display:grid;grid-template-rows:auto 1fr;overflow:auto;height:100%}
 form{width:min(400px,100%);margin:auto;padding:20px 24px 60px;display:grid;gap:18px}
@@ -25,7 +25,13 @@ video{width:100%;height:100%;object-fit:contain;display:block}
 #front{position:absolute;z-index:5;left:50%;top:45%;transform:translate(-50%,-50%);padding:16px 24px;font-size:17px;box-shadow:0 8px 40px #000a}
 #kind{width:auto;padding:7px 10px;font-size:13px;background:var(--raise);border:0;font-weight:600}
 #turn{display:none}@media (orientation:portrait) and (hover:none) and (pointer:coarse){#turn{display:block;position:absolute;z-index:2;left:50%;top:14%;transform:translateX(-50%);background:#1b1424e6;padding:12px 18px;border-radius:12px;white-space:nowrap}}
-@media (max-height:360px){.tb.gas{height:126px}.stick,.wheel{scale:.9;transform-origin:left bottom}}
+#pad{opacity:var(--alpha,1)}#pad>*{scale:var(--size,1)}#pad.edit>*{outline:3px dashed var(--hand);outline-offset:3px}#pad.edit{background:#0006;opacity:1}
+#editbar{position:absolute;z-index:5;left:50%;top:38%;transform:translate(-50%,-50%);display:flex;gap:8px;align-items:center;background:#1b1424f2;border-radius:13px;padding:8px 8px 8px 16px;font-size:14px;white-space:nowrap}
+.opt,.opt-b{display:none}.touch .opt-b{display:block}@media (max-height:360px){.tb.gas{height:126px}}
+/* Handy: Optionen als übersichtliches Menü am rechten Rand */
+.touch #bar{left:auto;right:0;top:0;bottom:0;transform:none;flex-direction:column;align-items:stretch;gap:8px;width:min(300px,80vw);max-width:none;border-radius:16px 0 0 16px;padding:calc(56px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 14px 14px;overflow:auto;background:#1b1424f5;transition:translate .18s}
+.touch #bar.away{opacity:1;translate:105% 0}.touch #bar button,.touch #kind{padding:12px 14px;font-size:15px;text-align:left;flex:none;width:100%}.touch #bar #leave{text-align:center}
+.touch #stats{white-space:normal;font-size:13px;padding:0 2px 4px;color:var(--dim)}.touch .opt{display:grid;grid-template-columns:96px 1fr;align-items:center;font-size:14px;gap:10px;padding:4px 2px}.opt input{padding:0;accent-color:var(--hand)}
 </style></head><body>
 <div id="joinview"><header><svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M3 29h12c5 0 6-9 11-9" fill="none" stroke="#ffb27a" stroke-width="6" stroke-linecap="round"/><path d="M37 11H27" fill="none" stroke="#8fe0b4" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="20" r="4" fill="#f6eee9"/></svg><h1>Reach Over</h1><span class="sp"></span><button id="back" hidden>Selbst weitergeben</button></header>
 <form id="form"><h2>Übernimm das Spiel deines Freundes</h2>
@@ -34,5 +40,6 @@ video{width:100%;height:100%;object-fit:contain;display:block}
 <button class="main" id="go">Verbinden</button><p id="msg" role="status"></p></form></div>
 <div id="stage" hidden><video id="video" playsinline autoplay></video><div id="pad" hidden></div><p id="turn">Dreh dein Handy quer</p><p id="info" hidden></p>
 <button id="menu" hidden>Optionen</button><button id="quick" hidden>Menü antippen</button><button id="front" class="main" hidden>Spiel nach vorne holen</button>
-<div id="bar"><span id="stats"></span><button id="full">Vollbild</button><button id="mode"></button><select id="kind" aria-label="Tastenbelegung" hidden></select><button id="touch">Touch-Tasten</button><button id="esc">Esc</button><button id="mute">Ton aus</button><button class="stop" id="leave">Verlassen</button></div></div>
+<div id="editbar" hidden>Zieh die Tasten dorthin, wo du sie brauchst<button id="restore">Zurücksetzen</button><button id="done" class="main">Fertig</button></div>
+<div id="bar"><span id="stats"></span><button id="full">Vollbild</button><button id="mode"></button><select id="kind" aria-label="Tastenbelegung" hidden></select><label class="opt">Tempo<input type="range" id="speed" min="0.4" max="2.5" step="0.1"></label><label class="opt">Tastengröße<input type="range" id="size" min="0.7" max="1.35" step="0.05"></label><label class="opt">Sichtbarkeit<input type="range" id="alpha" min="0.25" max="1" step="0.05"></label><button id="edit" class="opt-b">Tasten verschieben</button><button id="touch">Touch-Tasten</button><button id="esc">Esc</button><button id="mute">Ton aus</button><button class="stop" id="leave">Verlassen</button></div></div>
 <script>/*JS*/</script></body></html>

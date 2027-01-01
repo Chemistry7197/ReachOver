@@ -60,3 +60,18 @@ test('Regler: verwirft der Kodierer Bilder, wird das Bild kleiner statt ruckelig
   for (let i = 0; i < 12; i++) { const h = r?.height || 720, f = r?.fps || 60, fit = Math.min(1, p.rate / 1e6 / (need[h] * f / 60)); r = p.tick(good(p, { captured: f, encoded: Math.round(f * (fit < 1 ? fit * 0.5 : 1)), received: 9, decoded: 9 })); }
   assert.ok(r.height <= 540 && r.height >= 360, 'Höhe ' + r.height);
 });
+
+// ---------- Controller ----------
+test('Controller: Rennen und Shooter werden richtig übersetzt', async () => {
+  const { Gamepads } = await import('../src/gamepad.js'); const log = []; let kind = 'race', pad = { connected: true, id: 'Xbox', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false })) };
+  Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => [pad] }, configurable: true });
+  const g = new Gamepads({ key: (c, d) => log.push(c + (d ? '+' : '-')), btn: (b, d) => log.push('b' + b + (d ? '+' : '-')), move: (x, y) => log.push(['m', Math.sign(x), Math.sign(y)].join()), wheel: () => log.push('rad'), layout: () => kind, active: () => true, speed: () => 1, on: (n) => log.push('pad:' + n) });
+  g.poll(0); pad.buttons[7].value = 0.9; g.poll(10); pad.buttons[7].value = 0.25; g.poll(20); assert.deepEqual(log, ['pad:Xbox', 'KeyW+']); pad.buttons[7].value = 0; g.poll(30); assert.equal(log.at(-1), 'KeyW-');
+  kind = 'shooter'; log.length = 0; pad.buttons[7].value = 1; pad.axes = [0, -1, 0.8, 0]; g.poll(40); assert.deepEqual(log, ['b0+', 'KeyW+', 'm,1,0']);
+  pad.connected = false; log.length = 0; g.poll(50); assert.deepEqual(log.sort(), ['KeyW-', 'b0-', 'pad:']); g.stop();
+});
+test('Gerät merken: nur mit richtigem Schlüssel und nur für diese Verbindung', async () => {
+  const { proof, newKey } = await import('../src/trust.js'); const sdp = (x) => `v=0\r\na=fingerprint:sha-256 ${x}:BB\r\n`, k = newKey();
+  const ok = await proof(k.key, sdp('AA'), sdp('CC')); assert.equal(ok.length, 64); assert.equal(await proof(k.key, sdp('AA'), sdp('CC')), ok);
+  for (const other of [await proof(newKey().key, sdp('AA'), sdp('CC')), await proof(k.key, sdp('AB'), sdp('CC')), await proof(k.key, sdp('AA'), sdp('CD')), await proof('', sdp('AA'), sdp('CC')), await proof(k.key, 'x', sdp('CC'))]) assert.notEqual(other, ok);
+});

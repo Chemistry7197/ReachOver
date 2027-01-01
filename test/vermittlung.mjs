@@ -4,7 +4,7 @@ const js = (await build({ stdin: { contents: "import { Signal, randomId } from '
 let bad = 0;
 for (const [browser, type] of [['Chrome', chromium], ['Safari', webkit]]) {
 const b = await type.launch(), p = await b.newPage(); await p.goto('https://chemistry7197.github.io/ReachOver/'); await p.addScriptTag({ content: js });
-for (const way of ['supabase', 'ntfy', 'emqx', 'hivemq']) {
+for (const way of ['supabase', 'emqx', 'hivemq']) {
   const r = await p.evaluate(async (only) => {
     const pc = new RTCPeerConnection(); pc.addTransceiver('video'); pc.addTransceiver('audio'); pc.createDataChannel('x'); const sdp = (await pc.createOffer()).sdp; pc.close();
     const code = newCode(), t = performance.now(), got = [];

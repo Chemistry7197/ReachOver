@@ -1,7 +1,7 @@
 {
   "name": "reach-over",
   "productName": "Reach Over",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Gib dein Spiel an einen Freund weiter",
   "author": "Chemistry7197",
   "private": true,
@@ -40,7 +40,13 @@
       "signAndEditExecutable": false,
       "icon": "app/icon.ico"
     },
-    "publish": null,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Chemistry7197",
+        "repo": "ReachOver"
+      }
+    ],
     "nsis": {
       "oneClick": false,
       "perMachine": false,
@@ -48,7 +54,7 @@
       "runAfterFinish": true,
       "createDesktopShortcut": true,
       "shortcutName": "Reach Over",
-      "differentialPackage": false,
+      "differentialPackage": true,
       "allowToChangeInstallationDirectory": true,
       "allowElevation": false,
       "include": "build/installer.nsh",
@@ -70,9 +76,11 @@
   "devDependencies": {
     "electron": "45.8.3",
     "electron-builder": "26.18.0",
+    "electron-updater": "^6.8.11",
     "esbuild": "0.28.2",
-    "resedit": "3.1.1",
     "playwright-core": "^1.50.0",
+    "qrcode-generator": "^2.0.4",
+    "resedit": "3.1.1",
     "ws": "^8.0.0"
   },
   "repository": {

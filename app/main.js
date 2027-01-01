@@ -18,7 +18,7 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 
 const known = new Map(); // zuletzt angezeigte Quellen
-let win, selected = null, blocker = null, ctl, topTimer;
+let win, selected = null, blocker = null, ctl, topTimer, updater, news = null;
 
 if (!TEST && !app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { win.restore(); win.focus(); } });
@@ -96,8 +96,9 @@ app.whenReady().then(() => {
   handle('copy', (t) => clipboard.writeText(String(t).slice(0, 200)));
   handle('openPort', (ip, port) => ports.add(String(ip), Number(port)));
   handle('closePorts', () => ports.clear());
+  handle('news', () => news);
   handle('version', () => app.getVersion());
-  handle('update', () => shell.openExternal(DOWNLOAD));
+  handle('update', () => updater?.install() || shell.openExternal(DOWNLOAD));
   handle('hotkey', () => globalShortcut.isRegistered(HOTKEY));
   handle('boost', () => {
     const list = app.getAppMetrics();
@@ -112,6 +113,9 @@ app.whenReady().then(() => {
   setInterval(() => { if (ctl.enabled) ctl.check(); }, 100);
 
   createWindow();
+  if (app.isPackaged && process.platform === 'win32') setTimeout(() => { // erst nach dem Start, damit das Fenster sofort da ist
+    try { updater = require('./updater.js')((n) => { news = n; win?.webContents.send('news', n); }); } catch (e) { console.error(e); }
+  }, 3000);
   globalShortcut.register(HOTKEY, () => { stopSharing(); win?.webContents.send('panic'); });
 });
 let cleaned = false;

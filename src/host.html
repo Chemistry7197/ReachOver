@@ -15,6 +15,11 @@ aside{background:var(--panel);border-radius:16px;padding:20px;display:flex;flex-
 dl{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:14px}dd{text-align:right;font-variant-numeric:tabular-nums}dt{color:var(--dim)}
 .sw{display:flex;align-items:center;gap:10px;font-weight:600;font-size:14px}.sw input{width:20px;height:20px;accent-color:var(--hand)}
 .foot{margin-top:auto;font-size:13px}kbd{background:var(--bg);border-radius:5px;padding:2px 6px;font:inherit;white-space:nowrap}
+#qr svg{display:block;width:172px;height:172px;border-radius:10px;margin:auto}#invite .code{text-align:center;font-size:32px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two button{padding:11px 6px;font-size:14px}
+.plain{background:none;padding:2px;font-size:13px;font-weight:400;color:var(--dim);text-decoration:underline}.plain:hover{background:none;color:var(--text)}
+.src{position:relative}.src em{position:absolute;left:8px;top:8px;background:var(--go);color:#0b2a1a;font-style:normal;font-weight:700;font-size:12px;border-radius:6px;padding:2px 8px}
+summary{cursor:pointer;font-size:14px;color:var(--dim)}#tlist button{padding:6px 12px;font-size:13px}
 @media(max-width:860px){main{grid-template-columns:1fr 290px}}
 </style></head><body>
 <header><svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M3 29h12c5 0 6-9 11-9" fill="none" stroke="#ffb27a" stroke-width="6" stroke-linecap="round"/><path d="M37 11H27" fill="none" stroke="#8fe0b4" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="20" r="4" fill="#f6eee9"/></svg><h1>Reach Over</h1><span class="sp"></span><button class="main" id="update" hidden></button><button id="join">Bei jemandem mitspielen</button></header>
@@ -26,12 +31,17 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:14px}dd{te
     <label>Qualität<select id="quality"><option value="0" selected>Automatisch (empfohlen)</option><option value="540">Sparsam: höchstens 540p</option><option value="720">Höchstens 720p</option><option value="1440">Höchstens 1440p, starker PC</option></select></label>
     <label class="sw"><input type="checkbox" id="audio" checked>PC-Ton mitschicken</label>
     <button class="main" id="start" disabled>Weitergeben</button>
+    <details id="trusted" hidden><summary>Gemerkte Geräte</summary><p class="dim" style="font-size:13px;margin:8px 0">Diese Geräte verbinden sich ohne Nachfrage, aber nur solange du weitergibst.</p><div id="tlist" style="display:grid;gap:8px"></div></details>
   </div>
   <div id="live" style="display:grid;gap:16px" hidden>
-    <div><p class="dim">Dein Code</p><div class="code" id="code"></div></div>
-    <div style="display:grid;gap:8px"><button class="main" id="link">Link kopieren</button><button id="copy">Code kopieren</button></div>
+    <div id="invite" style="display:grid;gap:12px">
+      <div id="qr"></div>
+      <div class="code" id="code"></div>
+      <div class="two"><button class="main" id="link">Link kopieren</button><button id="copy">Code kopieren</button></div>
+      <button id="fresh" class="plain">Neuen Code machen (alte Links gelten dann nicht mehr)</button>
+    </div>
     <p id="status" role="status"></p>
-    <div id="ask" class="ask pop" hidden><p><b id="who"></b> möchte mitspielen.</p><div><button id="no">Ablehnen</button><button class="main" id="yes">Erlauben</button></div></div>
+    <div id="ask" class="ask pop" hidden><p><b id="who"></b> möchte mitspielen.</p><label class="sw"><input type="checkbox" id="keep">Gerät merken, nicht mehr fragen</label><div><button id="no">Ablehnen</button><button class="main" id="yes">Erlauben</button></div></div>
     <div id="guest" style="display:grid;gap:14px" hidden>
       <label class="sw"><input type="checkbox" id="ctl" checked>Gast darf steuern</label>
       <dl><dt>Ping</dt><dd id="s-ping">–</dd><dt>Bild</dt><dd id="s-fps">–</dd><dt>Datenrate</dt><dd id="s-rate">–</dd><dt>Kodiert von</dt><dd id="s-enc">–</dd><dt>Weg</dt><dd id="s-way">–</dd></dl>

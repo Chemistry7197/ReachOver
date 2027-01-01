@@ -18,13 +18,13 @@ try:
       c=b.new_context(**k);g=c.new_page();g.on('pageerror',lambda e:errs.append('G '+str(e)));g.on('console',lambda m:errs.append('G '+m.text) if m.type=='error' else None)
       g.goto('file://'+R+'/web/index.html#signal=9000');return g
     def join(g,cd,n='Max'):
-      g.fill('#code',cd);g.fill('#name',n);g.click('#go') if not k_touch else g.tap('#go')
+      g.fill('#code',cd);g.fill('#name',n);g.click('#go') if not g.evaluate("document.body.classList.contains('touch')") else g.tap('#go')
     k_touch=False
     g=guest(viewport={'width':1280,'height':720});g.screenshot(path='/tmp/g1.png')
     join(g,'AAAA-2222');g.wait_for_function("document.getElementById('msg').className=='err'",timeout=20000);print('falscher Code:',g.inner_text('#msg'))
     gx=guest();join(gx,code,'Weg');h.wait_for_selector('#ask:not([hidden])');gx.evaluate("WebSocket.prototype.send=()=>{}");gx.close() # verschwindet ohne Abschied
     t=time.time();join(g,code);h.wait_for_function("document.getElementById('who').textContent=='Max'&&!document.getElementById('ask').hidden",timeout=15000);print('Nachrücken nach s',round(time.time()-t,1));h.screenshot(path='/tmp/h2.png')
-    h.click('#no');g.wait_for_function("document.getElementById('msg').textContent.includes('abgelehnt')");print('ablehnen ok')
+    h.click('#no');g.wait_for_function("document.getElementById('msg').textContent.includes('abgelehnt')");print('ablehnen ok');time.sleep(15.5)
     join(g,code);h.wait_for_selector('#ask:not([hidden])');h.click('#yes')
     g.wait_for_selector('#stage:not([hidden])',timeout=20000);print('verbunden')
     g2=guest();join(g2,code,'Zweiter');g2.wait_for_function("document.getElementById('msg').textContent.includes('schon jemand')");print('zweiter Gast abgewiesen')
@@ -68,6 +68,20 @@ try:
     print('Forza: Gas gedrückt',c(half,0x11,False),'| leicht rechts: D getippt',c(half,0x20,False),'x pro s | voll links: A',c(full,0x1e,False),'x gedrückt, D los | am Ende alles los:',c(inputs()[n:],0x11,True)==1 and c(inputs()[n:],0x1e,True)==c(inputs()[n:],0x1e,False) and c(inputs()[n:],0x20,True)==c(inputs()[n:],0x20,False))
     for k in('walk','jump','shooter'): m.evaluate(f"document.getElementById('kind').value='{k}';document.getElementById('kind').dispatchEvent(new Event('change'))");time.sleep(.2);m.screenshot(path=f'/tmp/m_{k}.png')
     m.locator('#quick').tap();time.sleep(.3);n=len(inputs());vb=m.locator('#video').bounding_box();m.touchscreen.tap(vb['x']+vb['width']/2,vb['y']+vb['height']/2);time.sleep(.4);print('Menü antippen: Klick',[(b[0],hex(b[20]|b[21]<<8)) for b in inputs()[n:]]);m.screenshot(path='/tmp/m_menu.png');m.locator('#quick').tap()
+    # Optionen-Menü und Tasten verschieben
+    m.evaluate("document.getElementById('kind').value='race';document.getElementById('kind').dispatchEvent(new Event('change'))")
+    m.locator('#menu').tap();time.sleep(.4);m.screenshot(path='/tmp/m_opt.png');m.locator('#edit').tap();time.sleep(.3)
+    g0=m.locator('.gas').bounding_box();T('touchStart',[{'x':g0['x']+40,'y':g0['y']+60,'id':1}]);T('touchMove',[{'x':g0['x']-20,'y':g0['y']+30,'id':1}]);n=len(inputs());T('touchEnd',[]);time.sleep(.2);m.screenshot(path='/tmp/m_edit.png');m.locator('#done').tap();time.sleep(.2)
+    g1=m.locator('.gas').bounding_box();print('Gas verschoben um',round(g1['x']-g0['x']),round(g1['y']-g0['y']),'| dabei gedrückt:',len(inputs())-n)
+    # Gerät merken: trennen, mit Merken verbinden, danach ohne Nachfrage
+    h.click('#kick');m.wait_for_selector('#joinview:not([hidden])');join(m,code,'Handy');h.wait_for_selector('#ask:not([hidden])');h.check('#keep');h.screenshot(path='/tmp/h_ask.png');h.click('#yes');m.wait_for_selector('#stage:not([hidden])',timeout=20000);time.sleep(1)
+    h.click('#kick');m.wait_for_selector('#joinview:not([hidden])');time.sleep(.6);h.screenshot(path='/tmp/h_qr.png');t=time.time();m.reload();print('Code nach Neuladen noch da:',m.input_value('#code'));m.tap('#go');m.wait_for_selector('#stage:not([hidden])',timeout=20000);print('gemerkt: ohne Nachfrage verbunden in s',round(time.time()-t,1),'| Frage sichtbar:',h.is_visible('#ask'))
+    # Fremder mit geklauter Kennung, aber ohne Schlüssel
+    h.click('#kick');m.wait_for_selector('#joinview:not([hidden])');idk=m.evaluate("Object.values(JSON.parse(localStorage['ro-keys']))[0].id")
+    x=guest(viewport={'width':900,'height':600});k_touch=False;x.evaluate("([c,i])=>localStorage.setItem('ro-keys',JSON.stringify({[c]:{id:i,key:'ab'.repeat(32)}}))",[code.replace('-',''),idk]);join(x,code,'Dieb');time.sleep(4);print('Dieb mit Kennung:',x.inner_text('#msg')[:60],'| Bild:',x.is_visible('#stage'),'| Host:',h.inner_text('#status')[:50]);x.close()
+    # Controller am Gast
+    k_touch=True;m.evaluate("window.fake={connected:true,id:'Testpad',axes:[0,0,0,0],buttons:Array.from({length:17},()=>({value:0,pressed:false}))};navigator.getGamepads=()=>[window.fake]");m.tap('#go');m.wait_for_selector('#stage:not([hidden])',timeout=20000);time.sleep(1);n=len(inputs());m.evaluate("fake.buttons[7].value=1;fake.axes[0]=-1");time.sleep(.5);m.evaluate("fake.buttons[7].value=0;fake.axes[0]=0");time.sleep(.3);print('Controller im Rennen:',[(b[10],'los' if b[12]&2 else 'an') for b in inputs()[n:]],'| Touch-Tasten ausgeblendet:',not m.is_visible('#pad'));m.evaluate("fake.connected=false")
+    # Abriss: gemerktes Gerät kommt von selbst zurück
     # Panik-Kürzel
     subprocess.run(['xdotool','key','ctrl+alt+x'],env=env);time.sleep(1.5);print('Not-Stopp:',h.inner_text('#error'),'|',m.inner_text('#msg'))
     print('Fehler',errs)
