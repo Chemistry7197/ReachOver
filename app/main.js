@@ -1,6 +1,7 @@
 'use strict';
 const { app, BrowserWindow, ipcMain, session, desktopCapturer, screen, globalShortcut, powerSaveBlocker, shell, clipboard } = require('electron');
 const path = require('path');
+const { spawn } = require('child_process');
 const { Controller, windowsBackend, boostProcesses } = require('./input.js');
 const { Ports } = require('./upnp.js');
 const { Discord } = require('./discord.js');
@@ -44,13 +45,25 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) e.preventDefault(); });
   win.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) stopSharing(); });
-  win.webContents.on('render-process-gone', stopSharing);
+  win.webContents.on('render-process-gone', (_e, d) => { const id = watcher && selected; stopSharing(); if (id && d.reason !== 'clean-exit' && d.reason !== 'killed') again(['--weiter=' + id]); });
   win.loadFile(path.join(__dirname, 'host.html'), TEST ? { hash: process.env.REACHOVER_TEST } : {});
 }
 
 // Neu starten, auf Wunsch mit derselben Weitergabe
-function again(more) { const keep = process.argv.slice(1).filter((a) => !/^--(weiter|leistungstest)/.test(a)); app.relaunch({ args: [...keep, ...more] }); app.exit(0); }
+const baseArgs = () => process.argv.slice(1).filter((a) => !/^--(weiter|leistungstest)/.test(a));
+function again(more) { guard(null); app.relaunch({ args: [...baseArgs(), ...more] }); app.exit(0); }
+// Wache nur während der Weitergabe, siehe wache.js
+let watcher = null;
+function guard(id) {
+  if (watcher) { try { watcher.stdin.end('ende'); } catch { /* schon weg */ } watcher = null; }
+  if (!id || process.platform !== 'win32') return;
+  try {
+    const w = (watcher = spawn(process.execPath, [path.join(__dirname, 'wache.js'), JSON.stringify([...baseArgs(), '--weiter=' + id])], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true }));
+    w.on('error', () => {}); w.stdin.on('error', () => {});
+  } catch (e) { console.error(e); }
+}
 function stopSharing() {
+  guard(null);
   ctl?.setEnabled(false);
   if (blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; }
 }
@@ -81,7 +94,7 @@ if (!PROBE) app.whenReady().then(() => {
   handle('select', async (src) => {
     const id = String(src?.id || '');
     if (!known.has(id)) throw new Error('Quelle ungültig');
-    selected = id;
+    selected = id; guard(id);
     if (id.startsWith('window')) ctl.target({ hwnd: Number(id.split(':')[1]) });
     else {
       const d = screen.getAllDisplays().find((x) => String(x.id) === String(src.display)) || screen.getPrimaryDisplay();
@@ -137,5 +150,5 @@ app.on('before-quit', (e) => { // Router-Freigaben zurücknehmen, höchstens 1,5
   e.preventDefault(); cleaned = true;
   Promise.race([ports.clear(), new Promise((r) => setTimeout(r, 1500))]).then(() => app.quit());
 });
-app.on('will-quit', () => { discord.enable(false); ctl?.release(); globalShortcut.unregisterAll(); });
+app.on('will-quit', () => { guard(null); discord.enable(false); ctl?.release(); globalShortcut.unregisterAll(); });
 app.on('window-all-closed', () => { if (!PROBE) app.quit(); });

@@ -83,7 +83,7 @@ async function start() {
     }
     stream ||= await navigator.mediaDevices.getDisplayMedia({ video, audio: false });
   } catch (e) {
-    stream = null; $('start').disabled = false;
+    stream = null; $('start').disabled = false; api.stop();
     return fail('Die Aufnahme ging nicht an. Ist das Spiel minimiert? Hol es nach vorne und lade die Liste neu.');
   }
   watchTrack(stream.getVideoTracks()[0]);
@@ -155,7 +155,7 @@ async function accept() {
 }
 
 const newPilot = (o) => new Pilot({ set, known: keep.get(tempoKey()), ...o });
-let round = 0;
+let round = Math.floor(Math.random() * 1e6); // nach einem Neustart darf keine alte Nummer wiederkommen
 // Baut die Verbindung auf. Wird auch benutzt, um sie nach einem Stillstand ohne erneutes Fragen neu zu starten.
 async function connect(from, name, pilot, key) {
   const pc = new RTCPeerConnection(rtcConfig()), no = ++round;
