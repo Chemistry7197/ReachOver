@@ -25,6 +25,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run dist
+      - run: npx playwright-core install chromium-headless-shell
       - name: Fertige EXE auf Windows testen
         run: node test/windows.mjs
         timeout-minutes: 6

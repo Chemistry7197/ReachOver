@@ -26,7 +26,8 @@ try {
   console.log('Kennung', await host.locator('.src', { hasText: 'TESTSPIEL' }).first().getAttribute('data-id')); vorne('vor-start');
   await host.click('#start');
   await host.waitForFunction(() => document.getElementById('status').textContent.startsWith('Bereit'), null, { timeout: 30000 });
-  const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
+  // Ohne eigenes Fenster, sonst nimmt der Gast dem Spiel auf demselben PC den Vordergrund weg
+  const b = await chromium.launch({ headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
   const g = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
   await g.goto(pathToFileURL(path.resolve('web/index.html')).href + '#signal=9000');
   await g.fill('#code', await host.innerText('#code')); await g.fill('#name', 'Test'); await g.click('#go');
