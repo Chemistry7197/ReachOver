@@ -31,6 +31,7 @@ export class Pilot {
 
   // s: Werte der letzten Sekunde. captured/encoded/received/decoded = Bilder, loss 0..1, rtt ms, sent bit/s, avail bit/s, encMs, height, codec, heard = Rückmeldung vom Gast da, hz = Bildschirm des Gastes
   tick(s) {
+    if (s.max > 0 && s.max < 200 && this.cmd) return { ...this.cmd, act: [], why: 'mini' }; // Windows liefert beim Minimieren kurz ein winziges Bild: abwarten, nichts daraus lernen
     this.age++; if (s.hz) this.hz = s.hz; if (s.max) this.max = s.max;
     const act = []; // recapture, kick, key, ice, rebuild
     const w = this.still, n = (k, on) => (w[k] = on ? w[k] + 1 : 0);
@@ -52,7 +53,7 @@ export class Pilot {
     // Unterschätzt der Browser die Leitung, bringt ihn eine kleine Änderung der Obergrenze dazu, neu zu messen
     if (s.loss > 0.03 && this.age - this.wigAt < 5) { this.wigOff = this.age + this.wigGap; this.wigGap = Math.min(240, this.wigGap * 2); this.wigAt = -9; } // verträgt die Leitung nicht, also lange lassen
     this.wig = s.avail > 0 && s.avail < this.rate * 0.8 && this.avg < 0.02 && this.age % 3 === 0 && this.age >= this.wigOff; if (this.wig) this.wigAt = this.age;
-    return { rate: Math.round(this.rate * (this.wig ? 0.9 : 1)), height: this.height, fps: this.fps, codec: this.codec, act, why: this.why(s) };
+    return this.cmd = { rate: Math.round(this.rate * (this.wig ? 0.9 : 1)), height: this.height, fps: this.fps, codec: this.codec, act, why: this.why(s) };
   }
 
   /* ---------- Kodierer ---------- */
@@ -90,6 +91,7 @@ export class Pilot {
   }
   choose(now) {
     const sizes = this.set.height ? [this.set.height] : SIZES.filter((h) => h <= Math.max(360, Math.min(this.max * 1.08, 1440)) && (h > 360 || this.use / this.hard < 1.1e6)), free = ['h264', 'vp8'].filter((c) => !this.off.has(c)), codecs = this.set.codec && !this.off.has(this.set.codec) ? [this.set.codec] : free;
+    if (!sizes.length) sizes.push(360);
     let best = null; for (const c of codecs) for (const h of sizes) { const v = this.score(c, h); if (!best || v > best.v + 1e-6) best = { c, h, v }; }
     const mine = codecs.includes(this.codec) && sizes.includes(this.height) ? this.score(this.codec, this.height) : -1;
     if (best.c === this.codec && best.h === this.height) return;
