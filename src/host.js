@@ -53,7 +53,7 @@ function choose(s) {
 
 function watchTrack(v) {
   v.contentHint = 'motion';
-  v.onended = () => { if (stream?.getVideoTracks()[0] !== v) return; stop(); fail('Die Weitergabe ist zu Ende, weil das Fenster geschlossen wurde.'); };
+  v.onended = async () => { if (stream?.getVideoTracks()[0] !== v) return; if (pc4.use.tex && await api.noPicture(active.id)) return; stop(); fail('Die Weitergabe ist zu Ende, weil das Fenster geschlossen wurde.'); };
 }
 // Aufnahme hängt? Dieselbe Quelle still neu aufnehmen, ohne dass jemand klicken muss.
 async function recapture(sender, fps = Math.max(60, capNow.fps)) {
@@ -369,7 +369,7 @@ async function runTempo() {
 api.onTempo((n, of) => { $('tempo-p').max = of; $('tempo-p').value = n + 0.3; });
 $('tempo-x').onclick = () => { api.tempoStop(); $('tempo').hidden = true; };
 $('tempo-go').onclick = runTempo;
-let first = loadSources(), resumed = false;
+const first = loadSources(); let resumed = false;
 api.tempo().then(async (t) => { pc4 = t; drawTempo(); await first; if (t.fresh && !resumed && !stream && !sources.some(kindOf)) runTempo(); }); // beim ersten Start, aber nie mitten in ein laufendes Spiel
 // Nach einem Neustart dieselbe Weitergabe fortsetzen
 window.resumeShare = async (id) => { resumed = true; await first; const s = sources.find((x) => x.id === id); if (s && !stream) { choose(s); await start(); } };
