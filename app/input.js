@@ -86,7 +86,7 @@ class Controller {
   }
   target({ hwnd = 0, bounds = null }) { this.release(); this.hwnd = hwnd; this.bounds = bounds; }
   setEnabled(on) { if (!on) this.release(); this.enabled = !!on; this.check(); }
-  note(s) { if (s !== this.state) { this.state = s; this.onState(s); } }
+  note(s) { if (s !== this.state) { this.state = s; this.onState(s, this.hwnd ? `Ziel ${this.hwnd}, vorne ${this.b.foreground()}` : ''); } }
   // Bei Fenster-Freigabe wirkt die Steuerung nur, solange dieses Fenster vorne ist.
   check() {
     if (!this.enabled) { this.note('off'); return false; }

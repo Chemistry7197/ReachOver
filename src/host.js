@@ -197,7 +197,8 @@ $('copy').onclick = () => { api.copy(prettyCode(code)); $('copy').textContent = 
 $('link').onclick = () => { api.copy(SITE + '#' + prettyCode(code)); $('link').textContent = 'Kopiert'; setTimeout(() => ($('link').textContent = 'Link kopieren'), 1500); };
 $('join').onclick = () => { if (!stream || confirm('Deine Weitergabe wird dabei beendet. Weiter?')) location.href = 'client.html' + location.hash; };
 api.onPanic(() => { if (stream) { stop(); fail('Alles gestoppt.'); } });
-api.onControlState((s) => {
+api.onControlState((s, detail) => {
+  console.log('Steuerung:', s, detail);
   ctlState = s; tell();
   if (guest?.pc.connectionState === 'connected') say({ ok: guest.name + ' spielt gerade.', background: 'Steuerung pausiert: Klick wieder ins Spiel, damit ' + guest.name + ' steuern kann.', gone: 'Das Spielfenster ist zu.', off: guest.name + ' schaut nur zu.' }[s] || '');
 });

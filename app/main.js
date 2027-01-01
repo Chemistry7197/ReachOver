@@ -48,7 +48,7 @@ const fromHost = (e) => e.senderFrame && /\/host\.html(#|$)/.test(e.senderFrame.
 const handle = (name, fn) => ipcMain.handle(name, (e, ...a) => { if (!fromHost(e)) throw new Error('nicht erlaubt'); return fn(...a); });
 
 app.whenReady().then(() => {
-  ctl = new Controller(backend(), (s) => win?.webContents.send('control-state', s));
+  ctl = new Controller(backend(), (s, d) => win?.webContents.send('control-state', s, d));
 
   session.defaultSession.setPermissionRequestHandler((wc, p, cb) => cb(['display-capture', 'media', 'pointerLock', 'fullscreen', 'keyboardLock', 'clipboard-sanitized-write'].includes(p)));
   session.defaultSession.setDisplayMediaRequestHandler((req, cb) => {

@@ -38,13 +38,14 @@ try {
   await g.mouse.move(640, 360); await g.mouse.down(); await g.mouse.up(); await sleep(800);
   for (let i = 1; i <= 20; i++) await g.mouse.move(640 + i * 3, 360 + i);
   await g.mouse.down(); await g.mouse.up(); await g.keyboard.down('w'); await sleep(200); await g.keyboard.up('w'); await sleep(800);
+  vorne('nach-eingaben');
   const log = await gp.evaluate(() => log); const has = (t, k) => log.some((e) => e[0] === t && (k === undefined || e[1] === k) && e[4]);
   console.log('Hinweis beim Gast:', await g.innerText('#info')); console.log('Status:', await host.innerText('#status'));
   console.log('Werte', JSON.stringify(await g.evaluate(() => window.reachStats)), '|', (await host.innerText('#guest dl')).replace(/\s+/g, ' '));
   await g.screenshot({ path: 'shots/gast.png' }); await host.screenshot({ path: 'shots/app-aktiv.png' });
   const res = { 'Taste W gedrückt': has('keydown', 'KeyW'), 'Taste W losgelassen': has('keyup', 'KeyW'), 'Maus bewegt': has('mousemove'), Klick: has('mousedown', 0) };
   await host.click('#end'); await g.waitForSelector('#joinview:not([hidden])'); res['Beenden trennt Gast'] = true;
-  console.table(res); code = Object.values(res).every(Boolean) ? 0 : 1;
+  console.log('Spiel-Protokoll', JSON.stringify(log.slice(0, 12)), log.length); console.table(res); code = Object.values(res).every(Boolean) ? 0 : 1;
 } catch (e) { console.error(e); try { console.log('Fehlertext:', await host.innerText('#error'), await host.innerText('#status')); await host.screenshot({ path: 'shots/fehler.png' }); } catch { /* kein Fenster */ } }
 for (const k of kids) k.kill();
 process.exit(code);
