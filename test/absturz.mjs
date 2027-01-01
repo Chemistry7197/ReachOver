@@ -15,8 +15,6 @@ try {
   for (let n = 1; n <= 2; n++) {
     const pid = n === 1 ? k.pid : +execSync('powershell -NoProfile -Command "(Get-CimInstance Win32_Process -Filter \\"Name=\'Reach Over.exe\'\\" | Where-Object { $_.CommandLine -notmatch \'--type=|wache.js\' }).ProcessId"').toString().trim();
     const t = Date.now(); console.log('Absturz', n, 'von', pid, execFileSync('powershell', ['-NoProfile', '-File', 'ende.ps1', String(pid), '3221226505']).toString().trim());
-    for (const w of [1500, 4000, 6000]) { await sleep(w); console.log('DIAG', w, execSync('powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"Name=\'Reach Over.exe\'\\" | ForEach-Object { [string]$_.ProcessId + \' \' + $_.ParentProcessId + \' \' + ($_.CommandLine -replace \'.*Reach Over.exe.\', \'\').Substring(0, 60) }"').toString().replace(/\r?\n/g, ' ## ')); }
-    console.log('DIAG port', await fetch('http://127.0.0.1:9447/json').then((r) => r.text()).catch((e) => String(e.cause || e)));
     h = await until('App kommt wieder', open); ok(`Absturz ${n}: App ist nach ${((Date.now() - t) / 1000).toFixed(1)} s wieder da`, true);
     await until('Gast spielt wieder', async () => (await h.innerText('#status')).includes('Max') && await g.evaluate(() => document.getElementById('stage').hidden === false && window.reachStats?.fps > 5 && document.getElementById('video').videoHeight > 100)); ok(`Gast sieht nach ${((Date.now() - t) / 1000).toFixed(1)} s wieder Bild, ohne dass jemand klickt`, !(await h.isVisible('#ask'))); await sleep(10000);
   }

@@ -58,8 +58,8 @@ function guard(id) {
   if (watcher) { try { watcher.stdin.end('ende'); } catch { /* schon weg */ } watcher = null; }
   if (!id || process.platform !== 'win32') return;
   try {
-    const w = (watcher = spawn(process.execPath, [path.join(__dirname, 'wache.js'), JSON.stringify([...baseArgs(), '--weiter=' + id])], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true }));
-    w.on('error', () => {}); w.stdin.on('error', () => {});
+    const w = (watcher = spawn(process.execPath, [path.join(__dirname, 'wache.js'), JSON.stringify([...baseArgs(), '--weiter=' + id])], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, detached: true })); // abgekoppelt, sonst reißt Windows sie mit
+    w.unref(); w.on('error', () => {}); w.stdin.on('error', () => {});
   } catch (e) { console.error(e); }
 }
 function stopSharing() {
