@@ -1,0 +1,44 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Reach Over</title><style>/*CSS*/
+body{display:grid;grid-template-rows:auto 1fr;overflow:hidden}
+main{display:grid;grid-template-columns:1fr 330px;gap:20px;padding:0 24px 24px;min-height:0}
+.left{display:grid;grid-template-rows:auto 1fr;gap:12px;min-height:0}
+.row{display:flex;align-items:center;gap:10px;justify-content:space-between}
+#list{overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;align-content:start;padding:3px}
+.src{padding:0;text-align:left;background:var(--panel);overflow:hidden;border:2px solid transparent;display:block}
+.src img,.src .no{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#120c18}
+.src span{display:block;padding:9px 11px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.src[aria-pressed=true]{border-color:var(--hand)}
+aside{background:var(--panel);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:16px;overflow:auto}
+.code{font-size:38px;font-weight:700;color:var(--hand);user-select:all;white-space:nowrap}
+.ask{background:var(--raise);border-radius:12px;padding:16px;display:grid;gap:12px;border:2px solid var(--hand)}
+.ask div{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:14px}dd{text-align:right;font-variant-numeric:tabular-nums}dt{color:var(--dim)}
+.sw{display:flex;align-items:center;gap:10px;font-weight:600;font-size:14px}.sw input{width:20px;height:20px;accent-color:var(--hand)}
+.foot{margin-top:auto;font-size:13px}kbd{background:var(--bg);border-radius:5px;padding:2px 6px;font:inherit;white-space:nowrap}
+@media(max-width:860px){main{grid-template-columns:1fr 290px}}
+</style></head><body>
+<header><svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M3 29h12c5 0 6-9 11-9" fill="none" stroke="#ffb27a" stroke-width="6" stroke-linecap="round"/><path d="M37 11H27" fill="none" stroke="#8fe0b4" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="20" r="4" fill="#f6eee9"/></svg><h1>Reach Over</h1><span class="sp"></span><button id="join">Bei jemandem mitspielen</button></header>
+<main>
+<section class="left"><div class="row"><h2>Was willst du weitergeben?</h2><button id="reload">Neu laden</button></div><div id="list"></div></section>
+<aside>
+  <div id="setup" style="display:grid;gap:16px">
+    <p id="hint" class="dim">Wähle links das Fenster deines Spiels. Dein Freund kann dann nur dieses Fenster sehen und steuern.</p>
+    <label>Qualität<select id="quality"><option value="720">Schnell: 720p, für WLAN</option><option value="1080" selected>Ausgewogen: 1080p</option><option value="1440">Scharf: 1440p, schnelles Internet</option></select></label>
+    <label class="sw"><input type="checkbox" id="audio" checked>PC-Ton mitschicken</label>
+    <button class="main" id="start" disabled>Weitergeben</button>
+  </div>
+  <div id="live" style="display:grid;gap:16px" hidden>
+    <div><p class="dim">Dein Code</p><div class="code" id="code"></div></div>
+    <div style="display:grid;gap:8px"><button class="main" id="link">Link kopieren</button><button id="copy">Code kopieren</button></div>
+    <p id="status" role="status"></p>
+    <div id="ask" class="ask pop" hidden><p><b id="who"></b> möchte mitspielen.</p><div><button id="no">Ablehnen</button><button class="main" id="yes">Erlauben</button></div></div>
+    <div id="guest" style="display:grid;gap:14px" hidden>
+      <label class="sw"><input type="checkbox" id="ctl" checked>Gast darf steuern</label>
+      <dl><dt>Ping</dt><dd id="s-ping">–</dd><dt>Bild</dt><dd id="s-fps">–</dd><dt>Datenrate</dt><dd id="s-rate">–</dd><dt>Kodiert von</dt><dd id="s-enc">–</dd><dt>Weg</dt><dd id="s-way">–</dd></dl>
+      <button id="kick">Gast trennen</button>
+    </div>
+    <button class="stop" id="end">Weitergabe beenden</button>
+  </div>
+  <p id="error" class="err" role="alert"></p>
+  <p class="dim foot">Sofort alles stoppen: <kbd id="hk">Strg + Alt + X</kbd></p>
+</aside></main><script>/*JS*/</script></body></html>

@@ -1,0 +1,28 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#1b1424"><title>Reach Over</title><style>/*CSS*/
+body{overflow:hidden;overscroll-behavior:none}
+#joinview{min-height:100%;display:grid;grid-template-rows:auto 1fr;overflow:auto;height:100%}
+form{width:min(400px,100%);margin:auto;padding:20px 24px 60px;display:grid;gap:18px}
+form h2{font-size:28px;line-height:1.15;font-weight:700;letter-spacing:-.02em}
+#code{font-size:30px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--hand)}
+#stage{position:fixed;inset:0;background:#000;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+video{width:100%;height:100%;object-fit:contain;display:block}
+#bar{position:absolute;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:6px;background:#1b1424e6;border-radius:13px;padding:6px;align-items:center;max-width:calc(100% - 16px);overflow-x:auto;z-index:3}
+#bar button{padding:8px 12px;font-size:13px;white-space:nowrap}#bar.away{opacity:0;pointer-events:none}
+#stats{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;padding:0 8px}
+#info{position:absolute;left:50%;bottom:12%;transform:translateX(-50%);background:#1b1424e6;padding:12px 18px;border-radius:12px;text-align:center;max-width:88%;pointer-events:none;z-index:2}
+#menu{position:absolute;z-index:4;right:max(8px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));padding:8px 12px;background:#1b1424b3;font-size:13px}
+#pad{position:absolute;inset:0;z-index:1}
+#stick{position:absolute;left:calc(26px + env(safe-area-inset-left));bottom:26px;width:130px;height:130px;border-radius:50%;background:#1b142466;border:2px solid #ffffff80}
+#stick i{position:absolute;left:35px;top:35px;width:56px;height:56px;border-radius:50%;background:#fffc}
+.tb{position:absolute;width:56px;height:56px;padding:0;border-radius:50%;background:#1b142499;border:2px solid #ffffff80;font-size:12px;color:#fff;display:grid;place-items:center;text-shadow:0 1px 3px #000}
+.tb.on{background:var(--hand);color:var(--hand-ink);text-shadow:none}.tb.big{width:78px;height:78px}
+</style></head><body>
+<div id="joinview"><header><svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M3 29h12c5 0 6-9 11-9" fill="none" stroke="#ffb27a" stroke-width="6" stroke-linecap="round"/><path d="M37 11H27" fill="none" stroke="#8fe0b4" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="20" r="4" fill="#f6eee9"/></svg><h1>Reach Over</h1><span class="sp"></span><button id="back" hidden>Selbst weitergeben</button></header>
+<form id="form"><h2>Übernimm das Spiel deines Freundes</h2>
+<label>Code<input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-2345" maxlength="9" required></label>
+<label>Dein Name<input id="name" maxlength="24" autocomplete="nickname" placeholder="So sieht dich dein Freund" required></label>
+<button class="main" id="go">Verbinden</button><p id="msg" role="status"></p></form></div>
+<div id="stage" hidden><video id="video" playsinline autoplay></video><div id="pad" hidden><div id="stick"><i></i></div></div><p id="info" hidden></p>
+<button id="menu" hidden>Menü</button>
+<div id="bar"><span id="stats"></span><button id="full">Vollbild</button><button id="mode"></button><button id="touch">Touch-Tasten</button><button id="esc">Esc</button><button id="mute">Ton aus</button><button class="stop" id="leave">Verlassen</button></div></div>
+<script>/*JS*/</script></body></html>

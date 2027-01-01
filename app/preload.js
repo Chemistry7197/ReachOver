@@ -1,0 +1,14 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+if (/\/host\.html(#|$)/.test(location.href)) {
+  const call = (n) => (...a) => ipcRenderer.invoke(n, ...a);
+  contextBridge.exposeInMainWorld('reach', {
+    sources: call('sources'), select: call('select'), control: call('control'), stop: call('stop'),
+    attention: call('attention'), copy: call('copy'), hotkey: call('hotkey'), boost: call('boost'),
+    input: (m) => ipcRenderer.send('input', m),
+    onPanic: (f) => ipcRenderer.on('panic', () => f()),
+    onControlState: (f) => ipcRenderer.on('control-state', (_e, s) => f(s)),
+  });
+} else {
+  contextBridge.exposeInMainWorld('inApp', true);
+}

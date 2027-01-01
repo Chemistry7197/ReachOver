@@ -1,0 +1,69 @@
+{
+  "name": "reach-over",
+  "productName": "Reach Over",
+  "version": "1.0.0",
+  "description": "Gib dein Spiel an einen Freund weiter",
+  "author": "Chemistry7197",
+  "private": true,
+  "main": "app/main.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && electron .",
+    "test": "node --test test/unit.test.mjs",
+    "dist": "node build.mjs && electron-builder --win --x64 --publish never"
+  },
+  "build": {
+    "appId": "app.reachover.desktop",
+    "asar": true,
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "files": [
+      "app/**",
+      "package.json",
+      "node_modules/koffi/**",
+      "node_modules/@koromix/koffi-win32-x64/**",
+      "!node_modules/koffi/doc/**",
+      "!node_modules/@koromix/koffi-linux-x64"
+    ],
+    "electronLanguages": [
+      "de",
+      "en-US"
+    ],
+    "compression": "maximum",
+    "npmRebuild": false,
+    "afterPack": "./after-pack.cjs",
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "signAndEditExecutable": false,
+      "icon": "app/icon.ico"
+    },
+    "portable": {
+      "artifactName": "ReachOver.exe",
+      "requestExecutionLevel": "user",
+      "unpackDirName": "ReachOver"
+    },
+    "publish": null
+  },
+  "dependencies": {
+    "koffi": "3.6.0"
+  },
+  "optionalDependencies": {
+    "@koromix/koffi-win32-x64": "3.6.0"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "peerjs": "1.5.5",
+    "peer": "1.0.2",
+    "resedit": "3.1.1",
+    "playwright-core": "^1.50.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Chemistry7197/ReachOver.git"
+  }
+}

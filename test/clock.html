@@ -1,0 +1,2 @@
+<body style="margin:0;background:#777;overflow:hidden"><canvas id=c width=1280 height=720 style="display:block"></canvas><script>
+const x=c.getContext('2d');(function f(){const t=Date.now()%65536;for(let i=0;i<16;i++){x.fillStyle=(t>>i)&1?'#fff':'#000';x.fillRect(i*80,200,80,300)}x.fillStyle='hsl('+t/20%360+' 80% 50%)';x.fillRect((t/3)%1200,20,80,80);requestAnimationFrame(f)})()</script>

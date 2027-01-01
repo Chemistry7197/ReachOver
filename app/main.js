@@ -1,0 +1,102 @@
+'use strict';
+const { app, BrowserWindow, ipcMain, session, desktopCapturer, screen, globalShortcut, powerSaveBlocker, shell, clipboard } = require('electron');
+const path = require('path');
+const os = require('os');
+const { Controller, windowsBackend } = require('./input.js');
+
+const TEST = !app.isPackaged && process.env.REACHOVER_TEST;
+const HOTKEY = 'Control+Alt+X';
+
+// Bild sofort anzeigen statt puffern, und im Hintergrund nicht drosseln.
+app.commandLine.appendSwitch('force-fieldtrials', 'WebRTC-ForceSendPlayoutDelay/min_ms:0,max_ms:0/');
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,WebRtcHideLocalIpsWithMdns');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+
+const known = new Map(); // zuletzt angezeigte Quellen
+let win, selected = null, blocker = null, ctl;
+
+if (!TEST && !app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (win) { win.restore(); win.focus(); } });
+
+function backend() {
+  if (process.platform === 'win32') return windowsBackend();
+  // Nur zum Testen auf anderen Systemen: Eingaben protokollieren statt ausführen
+  return { send: (b) => (console.log('INPUT ' + b.toString('hex')), true), foreground: () => 0, exists: () => true, focus: () => true, rect: () => null, virtual: () => ({ x: 0, y: 0, w: 1920, h: 1080 }) };
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1040, height: 720, minWidth: 760, minHeight: 560, backgroundColor: '#1b1424', autoHideMenuBar: true,
+    icon: path.join(__dirname, 'icon.ico'), title: 'Reach Over',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false, sandbox: true, contextIsolation: true },
+  });
+  win.removeMenu();
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) e.preventDefault(); });
+  win.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) stopSharing(); });
+  win.webContents.on('render-process-gone', stopSharing);
+  win.loadFile(path.join(__dirname, 'host.html'), TEST ? { hash: process.env.REACHOVER_TEST } : {});
+}
+
+function stopSharing() {
+  ctl?.setEnabled(false);
+  if (blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; }
+}
+
+const fromHost = (e) => e.senderFrame && /\/host\.html(#|$)/.test(e.senderFrame.url);
+const handle = (name, fn) => ipcMain.handle(name, (e, ...a) => { if (!fromHost(e)) throw new Error('nicht erlaubt'); return fn(...a); });
+
+app.whenReady().then(() => {
+  ctl = new Controller(backend(), (s) => win?.webContents.send('control-state', s));
+
+  session.defaultSession.setPermissionRequestHandler((wc, p, cb) => cb(['display-capture', 'media', 'pointerLock', 'fullscreen', 'keyboardLock', 'clipboard-sanitized-write'].includes(p)));
+  session.defaultSession.setDisplayMediaRequestHandler((req, cb) => {
+    const s = known.get(selected);
+    try { cb(!s ? {} : process.platform === 'win32' && req.audioRequested ? { video: s, audio: 'loopback' } : { video: s }); } catch { /* Seite bekommt eine Absage */ }
+  });
+
+  handle('sources', async () => {
+    const own = win.getMediaSourceId().split(':')[1];
+    const all = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false });
+    known.clear(); for (const s of all) known.set(s.id, { id: s.id, name: s.name });
+    const screens = all.filter((s) => s.id.startsWith('screen')).length;
+    return all.filter((s) => s.id.split(':')[1] !== own || s.id.startsWith('screen')).map((s, i) => ({
+      id: s.id, kind: s.id.startsWith('screen') ? 'screen' : 'window',
+      name: s.id.startsWith('screen') ? (screens > 1 ? `Bildschirm ${i + 1}` : 'Ganzer Bildschirm') : s.name,
+      thumb: s.thumbnail.isEmpty() ? '' : s.thumbnail.toDataURL(), display: s.display_id,
+    }));
+  });
+  handle('select', async (src) => {
+    const id = String(src?.id || '');
+    if (!known.has(id)) throw new Error('Quelle ungültig');
+    selected = id;
+    if (id.startsWith('window')) ctl.target({ hwnd: Number(id.split(':')[1]) });
+    else {
+      const d = screen.getAllDisplays().find((x) => String(x.id) === String(src.display)) || screen.getPrimaryDisplay();
+      const r = process.platform === 'win32' ? screen.dipToScreenRect(null, d.bounds) : d.bounds;
+      ctl.target({ bounds: { x: r.x, y: r.y, w: r.width, h: r.height } });
+    }
+  });
+  handle('control', (on) => {
+    ctl.setEnabled(on === true);
+    if (on && ctl.hwnd) ctl.b.focus(ctl.hwnd); // Spiel gleich nach vorne holen
+    if (on && blocker === null) blocker = powerSaveBlocker.start('prevent-display-sleep');
+  });
+  handle('stop', stopSharing);
+  handle('attention', () => { win.restore(); win.show(); win.setAlwaysOnTop(true); win.focus(); win.flashFrame(true); setTimeout(() => win.setAlwaysOnTop(false), 1500); });
+  handle('copy', (t) => clipboard.writeText(String(t).slice(0, 200)));
+  handle('hotkey', () => globalShortcut.isRegistered(HOTKEY));
+  handle('boost', () => { // Kodieren soll nicht ruckeln, wenn das Spiel alles auslastet
+    for (const p of app.getAppMetrics()) { try { os.setPriority(p.pid, os.constants.priority.PRIORITY_HIGH); } catch { /* egal */ } }
+  });
+  ipcMain.on('input', (e, m) => { if (fromHost(e)) ctl.handle(m); });
+
+  // Auch ohne neue Eingaben merken, dass das Spiel nicht mehr vorne ist.
+  setInterval(() => { if (ctl.enabled) ctl.check(); }, 100);
+
+  createWindow();
+  globalShortcut.register(HOTKEY, () => { stopSharing(); win?.webContents.send('panic'); });
+});
+app.on('will-quit', () => { ctl?.release(); globalShortcut.unregisterAll(); });
+app.on('window-all-closed', () => app.quit());

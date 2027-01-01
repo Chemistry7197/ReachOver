@@ -1,0 +1,39 @@
+name: Bauen und veröffentlichen
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  seite:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pages: write, id-token: write }
+    environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: web }
+      - id: d
+        uses: actions/deploy-pages@v4
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist
+      - name: Fertige EXE auf Windows testen
+        run: node test/windows.mjs
+        timeout-minutes: 6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: bilder, path: shots, if-no-files-found: ignore }
+      - name: Veröffentlichen, wenn die Version neu ist
+        shell: bash
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          v="v$(node -p "require('./package.json').version")"
+          gh release view "$v" >/dev/null 2>&1 || gh release create "$v" dist/ReachOver.exe --target "$GITHUB_SHA" --title "Reach Over $v" --notes "Windows-App, läuft ohne Installation und ohne Admin-Rechte. Die Datei ist nicht signiert, deshalb kann Windows beim ersten Start warnen."
