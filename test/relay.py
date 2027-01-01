@@ -5,7 +5,7 @@ R=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));ip=sys.argv[1];pro
 env={**os.environ,'DISPLAY':':77','REACHOVER_TEST':'signal=9000','NO_PROXY':'127.0.0.1','no_proxy':'127.0.0.1'}
 run=lambda c,**k:procs.append(subprocess.Popen(c,env=env,cwd=R,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL))
 try:
-  run(['Xvfb',':77','-screen','0','1280x720x24','-extension','MIT-SHM']);run(['node_modules/.bin/peerjs','--host','127.0.0.1','--port','9000','--path','/']);time.sleep(2)
+  run(['Xvfb',':77','-screen','0','1280x720x24','-extension','MIT-SHM']);run(['node','test/briefkasten.mjs','9000']);time.sleep(2)
   run(['node_modules/electron/dist/electron','--no-sandbox','--disable-gpu','--remote-debugging-port=9333','.']);time.sleep(5)
   with sync_playwright() as p:
     h=p.chromium.connect_over_cdp('http://127.0.0.1:9333').contexts[0].pages[0];h.locator('.src').first.click();h.click('#start')

@@ -28,7 +28,8 @@ if (role === 'host') {
   if (ok) { log('Taste vom Gast ist im Spiel angekommen'); log((await h.innerText('#guest dl')).replace(/\s+/g, ' ')); await sleep(6000); }
   k.kill();
 } else {
-  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }); const g = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  // Wie in einem strengen Netz: ungewöhnliche Anschlüsse sind gesperrt
+  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--host-resolver-rules=MAP broker.emqx.io ~NOTFOUND, MAP broker.hivemq.com ~NOTFOUND'] }); const g = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
   g.on('pageerror', (e) => log('Fehler', String(e)));
   await g.goto(pathToFileURL(path.resolve('web/index.html')).href); await g.fill('#name', 'Internet');
   let last = '';

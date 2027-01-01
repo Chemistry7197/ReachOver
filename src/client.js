@@ -1,5 +1,5 @@
 import { Signal, randomId } from './signal.js';
-import { cleanCode, prettyCode, localPort, rtcConfig, relayForm, batcher, ways, packMove } from './shared.js';
+import { cleanCode, prettyCode, localPort, onlyWays, rtcConfig, relayForm, batcher, ways, packMove } from './shared.js';
 const $ = (id) => document.getElementById(id);
 const video = $('video'), stage = $('stage');
 const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -23,9 +23,9 @@ $('form').onsubmit = (e) => {
   if (code.length !== 8) return msg('Der Code hat 8 Zeichen.', true);
   store.set('ro-name', name); $('go').disabled = true; done = false; msg('Suche deinen Freund …');
   video.play().catch(() => {}); // Klick nutzen, damit später Ton abgespielt werden darf
-  answered = false; window.reachT0 = performance.now();
-  const s = (sig = new Signal(code, randomId(), { local: localPort(), onMessage: (from, m) => { if (sig === s && from === 'host') onSignal(m); }, onState: (n) => { if (sig === s && n && !answered) { s.send('host', { t: 'hello', name }); } } }));
-  wait = setTimeout(() => end(s.up ? 'Dein Freund antwortet nicht. Läuft bei ihm Reach Over 1.1 oder neuer, und steht da „Bereit“?' : 'Keine Verbindung zur Vermittlung. Prüfe dein Internet.'), 15000);
+  let asked = false; answered = false; window.reachT0 = performance.now();
+  const s = (sig = new Signal(code, randomId(), { local: localPort(), only: onlyWays(), onMessage: (from, m) => { if (sig === s && from === 'host') onSignal(m); }, onState: (n) => { if (sig === s && n && !answered && !asked) { asked = true; s.send('host', { t: 'hello', name }, 12); } } }));
+  wait = setTimeout(() => end(s.up ? 'Dein Freund antwortet nicht. Hat er die neueste Version (1.2), und steht da „Bereit“? (' + s.report + ')' : 'Keine Verbindung zur Vermittlung. (' + s.report + ')'), 15000);
 };
 relayForm($('relay'));
 

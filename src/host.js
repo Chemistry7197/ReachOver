@@ -1,5 +1,5 @@
 import { Signal } from './signal.js';
-import { newCode, prettyCode, localPort, rtcConfig, relayForm, batcher, ways, MoveReader, preferH264, tuneSdp } from './shared.js';
+import { newCode, prettyCode, localPort, onlyWays, rtcConfig, relayForm, batcher, ways, MoveReader, preferH264, tuneSdp } from './shared.js';
 const $ = (id) => document.getElementById(id);
 const api = window.reach;
 const SITE = 'https://chemistry7197.github.io/ReachOver/';
@@ -69,9 +69,10 @@ function openSignal() {
   code = (/testcode=([2-9A-HJ-NP-Z]{8})/.exec(location.hash) || [])[1] || newCode(); // testcode: nur für automatische Tests
   $('code').textContent = prettyCode(code); say('Verbinde mit der Vermittlung …');
   const s = (sig = new Signal(code, 'host', {
-    local: localPort(), onMessage: (from, m) => { if (sig === s) onSignal(from, m); },
-    onState: (n) => { if (sig === s && !guest && !pending) say(n ? READY : 'Keine Verbindung zur Vermittlung. Prüfe dein Internet.'); },
+    local: localPort(), only: onlyWays(), onMessage: (from, m) => { if (sig === s) onSignal(from, m); },
+    onState: (n) => { if (sig === s && !guest && !pending) say(n ? READY : 'Vermittlung weg, verbinde neu …'); },
   }));
+  setTimeout(() => { if (sig === s && !s.up) say('Keine Verbindung zur Vermittlung. (' + s.report + ')'); }, 12000);
 }
 const READY = 'Bereit. Schick deinem Freund den Link oder den Code.';
 

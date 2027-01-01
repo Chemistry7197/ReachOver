@@ -14,6 +14,7 @@ export function relayForm(root) {
   for (const k in f) { f[k].value = r[k] || ''; f[k].onchange = () => { let url = f.url.value.trim(); if (url && !/^turns?:/.test(url)) url = f.url.value = 'turn:' + url; save.set(url ? { url, user: f.user.value.trim(), pass: f.pass.value.trim() } : null); }; }
 }
 export const localPort = () => +(/signal=(\d{2,5})/.exec(location.hash) || [])[1] || 0; // nur für Tests
+export const onlyWays = () => (/wege=([a-z,]+)/.exec(location.hash) || [])[1] || ''; // nur für Tests
 
 // Sammelt Wege (ICE-Kandidaten) kurz und schickt sie gebündelt
 export function batcher(send) {

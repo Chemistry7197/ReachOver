@@ -20,8 +20,18 @@ jobs:
         timeout-minutes: 6
       - uses: actions/upload-artifact@v4
         with: { name: app, path: dist/ReachOver-Setup.exe }
+  vermittlung:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts && npx playwright-core install --with-deps chromium-headless-shell
+      - name: Jeden Vermittlungsweg einzeln testen
+        run: node test/vermittlung.mjs
   internet:
-    needs: windows
+    needs: [windows, vermittlung]
     strategy: { matrix: { include: [{ rolle: host, os: windows-latest }, { rolle: gast, os: ubuntu-latest }] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12

@@ -1,5 +1,6 @@
 // Vermittlung: bringt Host und Gast zusammen, ohne dass dafür schon eine Direktverbindung nötig ist.
-// Jede Nachricht geht verschlüsselt über mehrere öffentliche Server gleichzeitig; die erste Kopie zählt.
+// Jede Nachricht geht verschlüsselt über mehrere Server gleichzeitig; die erste Kopie zählt.
+// Supabase und ntfy laufen über normales HTTPS (Port 443), das auch strenge Netze durchlassen.
 // Der Schlüssel entsteht aus dem Code, die Server sehen also weder Code noch Inhalt.
 const enc = new TextEncoder(), dec = new TextDecoder();
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
@@ -31,13 +32,44 @@ class Line {
   close() { this.dead = true; clearTimeout(this.retry); clearInterval(this.beat); const ws = this.ws; setTimeout(() => ws?.close(), 300); }
 }
 
-class PeerLine extends Line { // PeerJS-Server, leitet Nachrichten zwischen zwei Kennungen weiter
-  constructor(room, me, url, ...cb) { super(...cb); this.room = room; this.me = me; this.url = url; }
-  name(id) { return 'ro2-' + this.room + '-' + id; }
-  socket() { return new WebSocket(`${this.url}?key=peerjs&id=${this.name(this.me)}&token=${(this.token ||= randomId())}&version=1.5.5`); }
-  hello() { this.beat = setInterval(() => this.ws.readyState === 1 && this.ws.send('{"type":"HEARTBEAT"}'), 5000); }
-  read(d) { let m; try { m = JSON.parse(d); } catch { return; } if (m.type === 'OPEN') this.set(true); else if (m.type === 'OFFER' && typeof m.payload === 'string') this.onData(m.payload); }
-  send(to, text) { this.ws.send(JSON.stringify({ type: 'OFFER', dst: this.name(to), payload: text })); }
+class SupaLine extends Line { // Supabase Realtime: reiner Rundruf im Raum, es wird nichts gespeichert
+  constructor(room, me, url, ...cb) { super(...cb); this.room = 'realtime:ro2-' + room; this.me = me; this.url = url; this.ref = 0; }
+  socket() { return new WebSocket(this.url); }
+  put(topic, event, payload) { this.ws.send(JSON.stringify({ topic, event, payload, ref: String(++this.ref), join_ref: '1' })); }
+  hello() {
+    this.put(this.room, 'phx_join', { config: { broadcast: { ack: false, self: false }, presence: { key: '' }, private: false } });
+    this.beat = setInterval(() => this.ws.readyState === 1 && this.put('phoenix', 'heartbeat', {}), 20000);
+  }
+  read(d) {
+    let m; try { m = JSON.parse(d); } catch { return; }
+    if (m.topic !== this.room) return;
+    if (m.event === 'phx_reply' && !this.up) { if (m.payload?.status === 'ok') this.set(true); else this.ws.close(); }
+    else if (m.event === 'phx_error' || m.event === 'phx_close') this.ws.close();
+    else if (m.event === 'broadcast' && m.payload?.payload?.to === this.me) this.onData(String(m.payload.payload.text));
+  }
+  send(to, text) { this.put(this.room, 'broadcast', { type: 'broadcast', event: 'm', payload: { to, text } }); }
+}
+
+class NtfyLine extends Line { // ntfy.sh: normale Webanfragen, geht auch wo WebSockets gesperrt sind. Sparsam nutzen.
+  constructor(room, me, url, ...cb) { super(...cb); this.room = room; this.me = me; this.url = url; this.backup = true; }
+  topic(id) { return `${this.url}/ro2${this.room}${id}`; }
+  async open() {
+    if (this.dead) return;
+    const stop = (this.stop = new AbortController()), slow = setTimeout(() => stop.abort(), 9000);
+    try {
+      const r = await fetch(this.topic(this.me) + '/json', { signal: stop.signal, cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      const rd = r.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = '';
+      for (;;) {
+        const { value, done } = await rd.read(); if (done) break;
+        buf += value; const rows = buf.split('\n'); buf = rows.pop();
+        for (const row of rows) { let m; try { m = JSON.parse(row); } catch { continue; } if (m.event === 'open') { clearTimeout(slow); this.set(true); } else if (m.event === 'message') this.onData(m.message); }
+      }
+    } catch { /* neuer Versuch */ }
+    clearTimeout(slow); this.set(false); this.again();
+  }
+  send(to, text) { fetch(this.topic(to) + '?cache=no&firebase=no', { method: 'POST', body: text }).catch(() => {}); }
+  close() { super.close(); setTimeout(() => this.stop?.abort(), 300); }
 }
 
 class MqttLine extends Line { // öffentlicher MQTT-Server, sehr kleiner Client (nur QoS 0)
@@ -67,40 +99,56 @@ class MqttLine extends Line { // öffentlicher MQTT-Server, sehr kleiner Client 
   send(to, text) { this.packet(0x30, this.topic(to), enc.encode(text)); }
 }
 
+// Öffentlicher Schlüssel, darf im Code stehen. Das Projekt dient hier nur als Briefkasten.
+const SUPA = 'wss://avysqgezyzopczzwodjo.supabase.co/realtime/v1/websocket?apikey=sb_publishable_eFAnYMPdObfqZVaZnsw34A_H3GDCHkj&vsn=1.0.0';
+const WAYS = {
+  supabase: (r, me, cb) => new SupaLine(r, me, SUPA, ...cb),
+  ntfy: (r, me, cb) => new NtfyLine(r, me, 'https://ntfy.sh', ...cb),
+  emqx: (r, me, cb) => new MqttLine(r, me, 'wss://broker.emqx.io:8084/mqtt', ...cb),
+  hivemq: (r, me, cb) => new MqttLine(r, me, 'wss://broker.hivemq.com:8884/mqtt', ...cb),
+};
+const pack = async (o, S = CompressionStream, d = enc.encode(JSON.stringify(o))) => new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new S('deflate-raw'))).arrayBuffer());
+const unpack = async (b) => JSON.parse(dec.decode(await pack(0, DecompressionStream, b)));
+
 export class Signal {
-  // me: 'host' oder zufällige Kennung des Gastes
-  constructor(code, me, { onMessage, onState = () => {}, local = 0 }) {
-    this.me = me; this.onMessage = onMessage; this.seen = new Set(); this.open = new Map(); this.lines = []; this.closed = false;
+  // me: 'host' oder zufällige Kennung des Gastes. only: nur diese Wege (für Tests)
+  constructor(code, me, { onMessage, onState = () => {}, local = 0, only = '' }) {
+    this.me = me; this.onMessage = onMessage; this.seen = new Set(); this.open = new Map(); this.heard = new Map(); this.lines = []; this.closed = false;
     this.ready = derive(code).then(({ room, key }) => {
       if (this.closed) return;
       this.key = key;
-      const cb = [(t) => this.read(t), () => onState(this.up)];
-      this.lines = local ? [new PeerLine(room, me, `ws://127.0.0.1:${local}/peerjs`, ...cb)] : [
-        new PeerLine(room, me, 'wss://0.peerjs.com/peerjs', ...cb),
-        new MqttLine(room, me, 'wss://broker.emqx.io:8084/mqtt', ...cb),
-        new MqttLine(room, me, 'wss://broker.hivemq.com:8884/mqtt', ...cb),
-      ];
+      const add = (name, make) => { const l = make(room, me, [(t) => this.read(t, l), () => onState(this.up)]); l.name = name; this.lines.push(l); };
+      if (local) add('lokal', (r, m, cb) => new SupaLine(r, m, `ws://127.0.0.1:${local}`, ...cb));
+      else for (const n in WAYS) if (!only || only.split(',').includes(n)) add(n, WAYS[n]);
     });
   }
   get up() { return this.lines.filter((l) => l.up).length; }
-  async post(to, obj) {
+  get report() { return this.lines.map((l) => l.name + (l.up ? ' ok' : ' blockiert')).join(', ') || 'nicht gestartet'; }
+  async post(to, obj, n = 0) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, enc.encode(JSON.stringify(obj))));
+    const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, await pack(obj)));
     const all = new Uint8Array(12 + c.length); all.set(iv); all.set(c, 12); const text = b64(all);
-    for (const l of this.lines) if (l.up) try { l.send(to, text); } catch { /* nächster Versuch folgt */ }
+    // Zuerst dort antworten, wo die Gegenseite zu hören war; bei Wiederholungen alle Wege nehmen
+    let use = this.lines.filter((l) => l.up); this.size = Math.max(this.size || 0, text.length);
+    if (n < 2) {
+      const known = use.filter((l) => this.heard.get(to)?.has(l)); if (known.length) use = known;
+      const main = use.filter((l) => !l.backup); if (main.length) use = main;
+    }
+    for (const l of use) try { l.send(to, text); } catch { /* nächster Versuch folgt */ }
   }
   // Wiederholt, bis die Gegenseite bestätigt. Ergebnis: true = angekommen, false = niemand da
   async send(to, m, tries = 10) {
     await this.ready; if (this.closed) return false;
     const i = randomId(), o = { i, f: this.me, m }; let n = 0;
     return new Promise((done) => {
-      const go = () => { if (this.closed || n >= tries) { this.open.delete(i); return done(false); } this.post(to, o); this.open.set(i, { t: setTimeout(go, n ? 1200 : 700), done }); n++; };
+      const go = () => { if (this.closed || n >= tries) { this.open.delete(i); return done(false); } this.post(to, o, n); this.open.set(i, { t: setTimeout(go, n ? 1200 : 700), done }); n++; };
       go();
     });
   }
-  async read(text) {
-    let o; try { const b = unb64(text); o = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, this.key, b.slice(12)))); } catch { return; } // fremd oder kaputt
+  async read(text, line) {
+    let o; try { const b = unb64(text); o = await unpack(new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, this.key, b.slice(12)))); } catch { return; } // fremd oder kaputt
     if (this.closed || typeof o?.f !== 'string' || o.f === this.me) return;
+    if (!this.heard.has(o.f)) this.heard.set(o.f, new Set()); this.heard.get(o.f).add(line);
     if (o.a) { const w = this.open.get(o.a); if (w) { clearTimeout(w.t); this.open.delete(o.a); w.done(true); } return; }
     if (typeof o.i !== 'string') return;
     this.post(o.f, { f: this.me, a: o.i });

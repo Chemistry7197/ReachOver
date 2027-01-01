@@ -9,7 +9,7 @@ const kids = []; const run = (c, a) => { const k = spawn(c, a, { stdio: 'inherit
 const vorne = (n) => { try { console.log(n, execFileSync('powershell', ['-NoProfile', '-File', 'test/vorne.ps1', path.resolve(`shots/${n}.png`)], { windowsHide: true }).toString().trim()); } catch (e) { console.log(n, String(e)); } };
 let host, code = 1;
 try {
-  run(process.execPath, ['node_modules/peer/dist/bin/peerjs.js', '--host', '127.0.0.1', '--port', '9000', '--path', '/']);
+  run(process.execPath, ['test/briefkasten.mjs', '9000']);
   // Das "Spiel": ein Fenster, das seine Eingaben mitschreibt
   const game = await chromium.launch({ channel: 'msedge', headless: false, args: ['--window-size=900,600', '--window-position=40,40'] });
   const gp = await (await game.newContext({ viewport: null })).newPage();
