@@ -31,6 +31,8 @@ if (role === 'host') {
   // Wie in einem strengen Netz: ungewöhnliche Anschlüsse sind gesperrt
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--host-resolver-rules=MAP broker.emqx.io ~NOTFOUND, MAP broker.hivemq.com ~NOTFOUND'] }); const g = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
   g.on('pageerror', (e) => log('Fehler', String(e)));
+  // Schwierigster Fall, z. B. Handy im Mobilfunk: nur der Ausweichserver ist erlaubt
+  await g.addInitScript(() => { const O = RTCPeerConnection; window.RTCPeerConnection = function (c) { return new O({ ...c, iceTransportPolicy: 'relay' }); }; window.RTCPeerConnection.prototype = O.prototype; });
   await g.goto(pathToFileURL(path.resolve('web/index.html')).href); await g.fill('#name', 'Internet');
   let last = '';
   for (let i = 0, t = 0; i < 1000 && !ok; i++) {
