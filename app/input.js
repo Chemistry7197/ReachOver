@@ -53,12 +53,20 @@ function windowsBackend() {
   const Metric = u.func('int __stdcall GetSystemMetrics(int i)');
   const WinRect = u.func('int __stdcall GetWindowRect(intptr_t h, void *r)');
   const SetFg = u.func('int __stdcall SetForegroundWindow(intptr_t h)');
+  const Iconic = u.func('int __stdcall IsIconic(intptr_t h)');
+  const Show = u.func('int __stdcall ShowWindow(intptr_t h, int c)');
   const Dwm = d.func('int32_t __stdcall DwmGetWindowAttribute(intptr_t h, uint32_t a, void *r, uint32_t n)');
   return {
     send: (b) => SendInput(1, b, SIZE) === 1,
     foreground: () => Number(Fg()),
     exists: (h) => !!IsWindow(h),
-    focus: (h) => !!SetFg(h),
+    // Windows lässt nur das Programm Fenster nach vorne holen, das zuletzt eine Eingabe gesendet hat.
+    // Deshalb vorher eine unbelegte Taste (0xE8) antippen.
+    focus(h) {
+      if (Iconic(h)) Show(h, 9);
+      for (const up of [0, 2]) { const b = Buffer.alloc(SIZE); b.writeUInt32LE(1, 0); b.writeUInt16LE(0xe8, 8); b.writeUInt32LE(up, 12); SendInput(1, b, SIZE); }
+      return !!SetFg(h);
+    },
     virtual: () => ({ x: Metric(76), y: Metric(77), w: Metric(78), h: Metric(79) }),
     rect(h) {
       const r = Buffer.alloc(16);
