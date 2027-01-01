@@ -7,6 +7,8 @@ if (/\/host\.html(#|$)/.test(location.href)) {
     sources: call('sources'), select: call('select'), control: call('control'), stop: call('stop'),
     attention: call('attention'), copy: call('copy'), hotkey: call('hotkey'), boost: call('boost'),
     openPort: call('openPort'), closePorts: call('closePorts'), version: call('version'), update: call('update'),
+    tempo: call('tempo'), tempoTest: call('tempoTest'), tempoStop: call('tempoStop'), noPicture: call('noPicture'),
+    onTempo: (f) => ipcRenderer.on('tempo', (_e, n, of) => f(n, of)),
     input: (m) => ipcRenderer.send('input', m),
     news: call('news'), onNews: (f) => ipcRenderer.on('news', (_e, n) => f(n)),
     onPanic: (f) => ipcRenderer.on('panic', () => f()),

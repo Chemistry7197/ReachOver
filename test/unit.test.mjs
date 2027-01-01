@@ -42,23 +42,71 @@ test('UPnP: öffnet und schließt den Anschluss, nur mit öffentlicher Adresse',
 const { Pilot } = await import('../src/pilot.js');
 const good = (p, o = {}) => ({ captured: 60, encoded: 60, received: 60, decoded: 60, loss: 0, rtt: 20, sent: p.rate, avail: 50e6, encMs: 4, heard: true, ...o });
 test('Regler: gute Leitung geht hoch bis zur Grenze und bleibt dort', () => { const p = new Pilot({ cap: 12e6 }); let r; for (let i = 0; i < 60; i++) r = p.tick(good(p)); assert.equal(r.height, 1080); assert.equal(r.rate, 12e6); assert.deepEqual(r.act, []); });
+// Leitung mit fester Grenze, Funkverlust und Aussetzern
+function net({ line, noise = 0, sec = 180, off = [], p = new Pilot({}) }) {
+  const log = []; for (let i = 0; i < sec; i++) { const cap = typeof line === 'function' ? line(i) : line, dead = off.includes(i), sent = p.rate, loss = dead ? 1 : 1 - (1 - noise) * Math.min(1, cap / sent); p.tick(good(p, { sent, loss, gone: Math.round(loss * sent / 9600), received: dead ? 0 : 60, decoded: dead ? 0 : 60 })); log.push({ rate: p.rate, loss, got: Math.min(sent, cap) * (1 - noise), h: p.height }); }
+  return log;
+}
+const mean = (l, k) => l.reduce((s, x) => s + x[k], 0) / l.length;
 test('Regler: findet die Grenze einer engen Leitung und bleibt fast verlustfrei', () => {
-  for (const line of [1.5e6, 3e6, 6e6]) { const p = new Pilot({}); let bad = 0, sum = 0; for (let i = 0; i < 180; i++) { const sent = p.rate, loss = Math.max(0, 1 - line / sent); p.tick(good(p, { loss, sent })); if (i > 30) { if (loss > 0.02) bad++; sum += p.rate; } } assert.ok(bad < 12, line + ' schlecht ' + bad); assert.ok(sum / 149 > line * 0.6, line + ' genutzt ' + sum / 149 / line); }
+  for (const line of [1.5e6, 3e6, 6e6]) { const l = net({ line }).slice(20), bad = l.filter((x) => x.loss > 0.02).length; assert.ok(bad < 16, line + ' schlecht ' + bad); assert.ok(mean(l, 'rate') > line * 0.8, line + ' genutzt ' + mean(l, 'rate') / line); assert.ok(Math.min(...l.map((x) => x.rate)) > line * 0.6, 'Einbruch'); }
+});
+test('Regler: kurzer Aussetzer wirft nicht lange zurück, Funkverlust bremst nicht aus', () => {
+  const l = net({ line: 4e6, off: [60, 61, 62, 63, 64, 65], sec: 120 }); assert.ok(l[80].rate > 2.6e6, 'nach 15 s: ' + l[80].rate);
+  const n = net({ line: 20e6, noise: 0.06, sec: 120 }); assert.ok(n[110].rate > 4e6, 'bei 6 % Verlust: ' + n[110].rate);
+  const up = net({ line: (i) => (i < 60 ? 2e6 : 12e6), sec: 180 }); assert.ok(up.at(-1).rate > 6e6, 'freie Leitung wird wieder genutzt: ' + up.at(-1).rate);
+  const down = net({ line: (i) => (i < 60 ? 10e6 : 2e6), sec: 90 }); assert.ok(down[75].rate < 2.4e6, 'Leitung wird eng: ' + down[75].rate);
 });
 test('Regler: erkennt jede Stillstand-Stelle', () => {
   const run = (o, n) => { const p = new Pilot({}); for (let i = 0; i < 5; i++) p.tick(good(p)); const a = []; for (let i = 0; i < n; i++) a.push(...p.tick(good(p, o)).act); return [a, p]; };
   assert.deepEqual(run({ captured: 0, encoded: 0, received: 0, decoded: 0 }, 15)[0], ['recapture', 'recapture']);
   assert.deepEqual(run({ captured: 0, encoded: 0, received: 0, decoded: 0, minimized: true }, 15)[0], []);
-  assert.deepEqual(run({ encoded: 0, received: 0, decoded: 0 }, 10)[0], ['kick', 'codec', 'rebuild']);
+  assert.deepEqual(run({ encoded: 0, received: 0, decoded: 0 }, 10)[0], ['kick', 'rebuild']);
   const [a, p] = run({ received: 0, decoded: 0 }, 12); assert.deepEqual(a, ['key', 'ice', 'rebuild']); assert.ok(p.rate < 2.5e6);
-  assert.deepEqual(run({ decoded: 0 }, 9)[0], ['key', 'codec', 'rebuild']);
+  assert.deepEqual(run({ decoded: 0 }, 9)[0], ['key', 'rebuild']);
   assert.deepEqual(run({ heard: false }, 6)[0], ['key', 'ice']);
 });
-test('Regler: überlasteter PC bekommt 30 Bilder, später wieder 60', () => { const p = new Pilot({}); let r; for (let i = 0; i < 8; i++) r = p.tick(good(p, { captured: 25, encoded: 25 })); assert.equal(r.fps, 30); let seen = 0; for (let i = 0; i < 95; i++) { r = p.tick(good(p, { captured: 30, encoded: 30, encMs: 5 })); seen = Math.max(seen, r.fps); } assert.equal(seen, 60); });
 test('Regler: verwirft der Kodierer Bilder, wird das Bild kleiner statt ruckelig', () => {
-  const p = new Pilot({ start: 4.4e6, cap: 5e6 }); let r; const need = { 1080: 14, 720: 9, 540: 4.5, 360: 2, 270: 1.2 }; // Mbit/s für dieses Bild bei 60 FPS
-  for (let i = 0; i < 12; i++) { const h = r?.height || 720, f = r?.fps || 60, fit = Math.min(1, p.rate / 1e6 / (need[h] * f / 60)); r = p.tick(good(p, { captured: f, encoded: Math.round(f * (fit < 1 ? fit * 0.5 : 1)), received: 9, decoded: 9 })); }
-  assert.ok(r.height <= 540 && r.height >= 360, 'Höhe ' + r.height);
+  const p = new Pilot({ start: 4.4e6, cap: 5e6 }); let r, bad = 0; const need = { 1080: 14, 900: 11.5, 720: 9, 540: 4.5, 360: 2 }; // Mbit/s für dieses Bild bei 60 FPS
+  for (let i = 0; i < 90; i++) { const fit = Math.min(1, p.rate / 1e6 / need[p.height]), enc = Math.round(60 * (fit < 1 ? fit * 0.5 : 1)); if (enc < 40) bad++; r = p.tick(good(p, { encoded: enc })); }
+  assert.equal(r.height, 540); assert.ok(bad < 14, 'ruckelige Sekunden ' + bad);
+});
+// Kodierzeiten in ms, gemessen auf einem echten PC mit laufendem Spiel
+const PC = {
+  amd: { h264: { 1440: 40, 1080: 24, 900: 22, 720: 20.5, 540: 8, 360: 7 }, vp8: { 1440: 45, 1080: 27, 900: 17, 720: 11, 540: 6, 360: 4 } },
+  stur: { h264: { 1440: 24, 1080: 24, 900: 24, 720: 24, 540: 24, 360: 24 }, vp8: { 1440: 90, 1080: 60, 900: 45, 720: 30, 540: 18, 360: 9 } },
+  nvidia: { h264: { 1440: 7, 1080: 4.5, 900: 4, 720: 3.5, 540: 3, 360: 3 }, vp8: { 1440: 45, 1080: 27, 900: 17, 720: 11, 540: 6, 360: 4 } },
+};
+function play(pc, { set, cap = 15e6, line = 50e6, hz = 60, game = 120, sec = 90, before } = {}) {
+  const p = before || new Pilot({ set, cap }), log = []; let swaps = 0;
+  for (let i = 0; i < sec; i++) {
+    const h = p.height, c = p.codec, fps = p.goal, got = Math.min(game, fps), ms = pc[c][h] * (i % 2 ? 1.05 : 0.95), enc = Math.round(Math.min(got, 970 / ms)), sent = Math.min(p.rate, line * 1.3), loss = Math.max(0, 1 - line / sent);
+    p.tick(good(p, { captured: got, encoded: enc, received: enc, decoded: enc, sent, loss, encMs: ms, height: h, codec: c, hz, max: 1080 })); log.push({ h, c, enc, fps, rate: p.rate }); if (p.height !== h || p.codec !== c) swaps++;
+  }
+  return { p, log, swaps, end: log.at(-1), low: Math.min(...log.map((x) => x.h)) };
+}
+test('Regler: langsame Grafikkarte führt nie mehr zu Matschbild', () => {
+  const a = play(PC.amd); assert.ok(a.low >= 540, 'kleinstes Bild ' + a.low); assert.ok(a.end.h >= 720 && a.end.enc >= 50, JSON.stringify(a.end)); assert.ok(a.swaps < 5, 'Wechsel ' + a.swaps);
+  const b = play(PC.stur); assert.ok(b.low >= 540 && b.end.h >= 720, JSON.stringify(b.end)); assert.ok(b.end.enc >= 38); // kleineres Bild hilft hier nicht, also groß lassen
+});
+test('Regler: 120 FPS, wenn alles mitspielt, sonst 60', () => {
+  const fast = play(PC.nvidia, { hz: 144, cap: 25e6 }); assert.equal(fast.end.fps, 120); assert.ok(fast.end.enc >= 115 && fast.end.h === 1080, JSON.stringify(fast.end));
+  assert.equal(play(PC.nvidia, { hz: 60 }).end.fps, 60); assert.equal(play(PC.nvidia, { hz: 144, cap: 25e6, game: 60 }).end.fps, 60); assert.equal(play(PC.amd, { hz: 144 }).end.fps, 60);
+  const flow = play(PC.amd, { hz: 144, cap: 25e6, set: { prefer: 'flow' } }); assert.ok(flow.end.enc >= 80, JSON.stringify(flow.end));
+  const fix = play(PC.amd, { hz: 60, cap: 25e6, set: { fps: 120 } }); assert.ok(fix.end.enc >= 115 && fix.end.h >= 540, JSON.stringify(fix.end));
+});
+test('Regler: feste Einstellungen werden immer eingehalten, auch mittendrin', () => {
+  const a = play(PC.amd, { set: { height: 1080, rate: 20e6, codec: 'h264', fps: 30 } }); for (const x of a.log) { assert.equal(x.h, 1080); assert.equal(x.c, 'h264'); assert.equal(x.fps, 30); assert.equal(x.rate, 20e6); }
+  a.p.change({ height: 720, rate: 4e6, codec: 'vp8', fps: 60 }); assert.deepEqual([a.p.height, a.p.rate, a.p.codec, a.p.goal], [720, 4e6, 'vp8', 60]);
+  a.p.change({ height: 0, rate: 0, codec: '', fps: 0 }); const b = play(PC.amd, { before: a.p }); assert.ok(b.end.h >= 720 && b.end.enc >= 50, JSON.stringify(b.end));
+});
+test('Regler: merkt sich Messwerte und meidet, was der Gast nicht kann', () => {
+  const known = play(PC.amd).p.learned(); const p = new Pilot({ known, start: 12e6 }); assert.equal(p.codec, 'vp8'); p.ban('vp8'); assert.equal(p.codec, 'h264'); for (let i = 0; i < 50; i++) assert.equal(p.tick(good(p, { encMs: 24, encoded: 40 })).codec, 'h264');
+});
+const { cleanSet, PRESETS } = await import('../src/panel.js');
+test('Einstellungen vom Gast: nur erlaubte Werte', () => {
+  assert.deepEqual(cleanSet(null), PRESETS.auto.set); assert.deepEqual(cleanSet({ height: 99999, fps: '60', rate: 'x', codec: 'evil', prefer: {}, more: 1 }), PRESETS.auto.set);
+  assert.equal(cleanSet({ rate: 9e9 }).rate, 50e6); for (const k in PRESETS) assert.deepEqual(cleanSet(PRESETS[k].set), PRESETS[k].set);
 });
 
 // ---------- Controller ----------
@@ -74,4 +122,13 @@ test('Gerät merken: nur mit richtigem Schlüssel und nur für diese Verbindung'
   const { proof, newKey } = await import('../src/trust.js'); const sdp = (x) => `v=0\r\na=fingerprint:sha-256 ${x}:BB\r\n`, k = newKey();
   const ok = await proof(k.key, sdp('AA'), sdp('CC')); assert.equal(ok.length, 64); assert.equal(await proof(k.key, sdp('AA'), sdp('CC')), ok);
   for (const other of [await proof(newKey().key, sdp('AA'), sdp('CC')), await proof(k.key, sdp('AB'), sdp('CC')), await proof(k.key, sdp('AA'), sdp('CD')), await proof('', sdp('AA'), sdp('CC')), await proof(k.key, 'x', sdp('CC'))]) assert.notEqual(other, ok);
+});
+
+test('Leistungstest: nimmt das Schnellste, Ungewohntes nur bei deutlichem Vorsprung', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../app/tempo.js', import.meta.url), 'utf8').replace(/const \{ app[^\n]*\n/, 'const app = {}, BrowserWindow = 0, screen = 0;\n'); const m = { exports: {} };
+  new Function('require', 'module', '__dirname', src)((await import('node:module')).createRequire(import.meta.url), m, '.'); const { choose } = m.exports;
+  const r = (gpu, tex, fps, ms, o = {}) => ({ gpu, tex, ok: true, full: { cap: 60, fps, ms }, small: { cap: 60, fps: Math.min(60, fps * 1.1), ms: ms * 0.8 }, ...o }), is = (x) => x && x.gpu + x.tex;
+  assert.equal(is(choose([r('weak', false, 42, 23), r('strong', false, 60, 5)])), 'strongfalse'); assert.equal(is(choose([r('weak', false, 60, 5), r('strong', false, 20, 40)])), 'weakfalse');
+  assert.equal(is(choose([r('weak', false, 60, 8), r('strong', false, 60, 7.9), r('strong', true, 60, 7.8)])), 'strongfalse'); assert.equal(is(choose([r('weak', false, 42, 23), r('strong', false, 45, 21), r('weak', true, 60, 4)])), 'weaktrue');
+  assert.equal(is(choose([r('weak', false, 42, 23), r('strong', true, 60, 3, { ok: false }), { gpu: 'strong', tex: false, error: 'abgestürzt' }])), 'weakfalse'); assert.equal(choose([{ error: 'x' }]), null);
 });

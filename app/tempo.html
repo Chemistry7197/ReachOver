@@ -1,0 +1,36 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><title>Reach Over Leistungstest</title><style>html,body{margin:0;height:100%;overflow:hidden;background:#1b1424}canvas{display:block;width:100vw;height:100vh}</style><canvas id="c"></canvas><script>
+// Zwei Aufgaben: #bild zeigt ein bewegtes Muster, sonst misst diese Seite, wie schnell es sich aufnehmen und umwandeln lässt.
+const c = document.getElementById('c'), MARK = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
+if (location.hash === '#bild') {
+  c.width = Math.round(innerWidth * devicePixelRatio); c.height = Math.round(innerHeight * devicePixelRatio);
+  const x = c.getContext('2d'), W = c.width, H = c.height, n = document.createElement('canvas'); n.width = n.height = 256;
+  const nx = n.getContext('2d'), im = nx.createImageData(256, 256); for (let i = 0; i < im.data.length; i += 4) { const v = Math.random() * 120; im.data[i] = v + 40; im.data[i + 1] = v; im.data[i + 2] = v + 60; im.data[i + 3] = 255; } nx.putImageData(im, 0, 0);
+  const pat = x.createPattern(n, 'repeat'); let t = 0;
+  (function draw() { // bewegte Landschaft mit Struktur, ähnlich aufwendig wie ein Spiel
+    t++; x.save(); x.translate(-(t * 11) % 256, -(t * 5) % 256); x.fillStyle = pat; x.fillRect(0, 0, W + 256, H + 256); x.restore();
+    for (let i = 0; i < 24; i++) { x.fillStyle = `hsl(${(i * 47 + t) % 360} 60% 50%)`; x.fillRect((i * 197 + t * (4 + i % 7)) % (W + 200) - 200, (i * 131) % H, 160, 90); }
+    const m = Math.round(H * 0.09); MARK.forEach((f, i) => { x.fillStyle = `rgb(${f})`; x.fillRect(i % 2 ? W - m : 0, i > 1 ? H - m : 0, m, m); });
+    requestAnimationFrame(draw);
+  })();
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function probe(source) {
+  const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: source, maxFrameRate: 120, maxWidth: 2520, maxHeight: 1080 } } });
+  const track = s.getVideoTracks()[0]; track.contentHint = 'motion'; const a = new RTCPeerConnection(), b = new RTCPeerConnection(); a.onicecandidate = (e) => e.candidate && b.addIceCandidate(e.candidate); b.onicecandidate = (e) => e.candidate && a.addIceCandidate(e.candidate);
+  const v = document.createElement('video'); v.muted = true; b.ontrack = (e) => { v.srcObject = new MediaStream([e.track]); v.play().catch(() => {}); };
+  const tv = a.addTransceiver(track, { direction: 'sendonly', sendEncodings: [{ maxBitrate: 15e6, maxFramerate: 120 }] }), all = RTCRtpSender.getCapabilities('video').codecs; tv.setCodecPreferences([...all].sort((p, q) => /H264/.test(q.mimeType) - /H264/.test(p.mimeType)));
+  await a.setLocalDescription(); await b.setRemoteDescription(a.localDescription); await b.setLocalDescription(); await a.setRemoteDescription({ type: 'answer', sdp: b.localDescription.sdp.replace(/(a=fmtp:\d+ [^\r\n]*packetization-mode[^\r\n]*)/g, '$1;x-google-start-bitrate=12000;x-google-min-bitrate=8000') });
+  const get = async () => { let o, m; (await a.getStats()).forEach((r) => { if (r.type === 'outbound-rtp') o = r; if (r.type === 'media-source') m = r; }); return { at: performance.now(), cap: m?.frames || 0, enc: o?.framesEncoded || 0, t: o?.totalEncodeTime || 0, h: o?.frameHeight, by: o?.encoderImplementation, hw: o?.powerEfficientEncoder }; };
+  const measure = async (scale) => {
+    const p = tv.sender.getParameters(); p.encodings[0].scaleResolutionDownBy = scale; p.degradationPreference = 'maintain-framerate-and-resolution'; await tv.sender.setParameters(p); await wait(1300);
+    const x = await get(); await wait(1700); const y = await get(), d = (y.at - x.at) / 1000; return { h: y.h, cap: Math.round((y.cap - x.cap) / d), fps: Math.round((y.enc - x.enc) / d), ms: +((y.t - x.t) / Math.max(1, y.enc - x.enc) * 1000).toFixed(1), by: y.by, hw: !!y.hw };
+  };
+  for (let i = 0; i < 30 && !(await get()).enc; i++) await wait(100);
+  const set = track.getSettings(); await wait(1200);
+  const small = await measure((set.height || 1080) / 720 > 1 ? set.height / 720 : 1), full = await measure(1);
+  // Stimmt das Bild? Die vier farbigen Ecken müssen an der richtigen Stelle sein.
+  let ok = false; if (v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; const x = c.getContext('2d'); x.drawImage(v, 0, 0); const q = Math.round(c.height * 0.045); ok = MARK.every((f, i) => { const g = x.getImageData(i % 2 ? c.width - q : q, i > 1 ? c.height - q : q, 1, 1).data; return f.every((n, j) => Math.abs(n - g[j]) < 75); }); }
+  const gl = document.createElement('canvas').getContext('webgl'), ext = gl?.getExtension('WEBGL_debug_renderer_info'), card = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
+  a.close(); b.close(); track.stop(); return { ok, full, small, card };
+}
+</script></html>

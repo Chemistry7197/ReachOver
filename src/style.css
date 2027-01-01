@@ -17,3 +17,8 @@ label{display:grid;gap:6px;font-weight:600;font-size:14px}
 header{display:flex;align-items:center;gap:12px;padding:18px 24px}header .sp{flex:1}
 .err{color:var(--stop);font-weight:600}
 @media (prefers-reduced-motion:no-preference){.pop{animation:pop .22s ease-out}@keyframes pop{from{transform:translateY(12px);opacity:0}}}
+
+/* Bild-Einstellungen, bei beiden Seiten gleich */
+.presets{display:grid;grid-template-columns:1fr 1fr;gap:6px}.presets button{padding:9px 6px;font-size:13px}.presets button[aria-pressed=true]{background:var(--hand);color:var(--hand-ink)}
+.note{font-size:13px;margin-top:8px}.tune details{margin-top:8px}.tune summary{cursor:pointer;font-size:13px;color:var(--dim);font-weight:600}
+.fine{display:grid;gap:12px;margin-top:10px}.fine select{padding:9px 10px;font-size:14px}.fine input[type=range]{padding:0;accent-color:var(--hand)}.line{display:flex;justify-content:space-between}.line output{color:var(--hand);font-variant-numeric:tabular-nums}

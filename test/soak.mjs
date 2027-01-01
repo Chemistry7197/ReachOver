@@ -20,7 +20,7 @@ if (role === 'host') {
   const exe = ['Reach Over', 'reach-over'].map((d) => path.join(process.env.LOCALAPPDATA, 'Programs', d, 'Reach Over.exe')).find((f) => fs.existsSync(f));
   const game = await chromium.launch({ channel: 'msedge', headless: false, args: ['--window-size=1000,740', '--window-position=10,10'] });
   const gp = await (await game.newContext({ viewport: null })).newPage(); await gp.goto(pathToFileURL(path.resolve('test/motion.html')).href);
-  const k = spawn(exe, ['--remote-debugging-port=9444'], { stdio: 'ignore' }); let c; for (let i = 0; i < 60 && !c; i++) { await sleep(1000); c = await chromium.connectOverCDP('http://127.0.0.1:9444').catch(() => null); }
+  const k = spawn(exe, ['--remote-debugging-port=9444', '--ohne-test'], { stdio: 'ignore' }); let c; for (let i = 0; i < 60 && !c; i++) { await sleep(1000); c = await chromium.connectOverCDP('http://127.0.0.1:9444').catch(() => null); }
   const h = c.contexts()[0].pages().find((p) => p.url().includes('host.html')); h.on('console', (m) => log('[app]', m.text().slice(0, 200)));
   await h.evaluate((x) => { location.hash = 'testcode=' + x; }, code); await h.reload(); await h.evaluate(hook, false);
   await h.locator('.src', { hasText: 'FORZA' }).first().click(); await h.click('#start'); let t = 0;

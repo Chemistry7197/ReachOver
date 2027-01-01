@@ -1,12 +1,16 @@
 import { Signal } from './signal.js';
 import qrcode from 'qrcode-generator';
 import { Pilot } from './pilot.js';
+import { drawPanel, cleanSet } from './panel.js';
 import { hostList, newKey, proof } from './trust.js';
 import { newCode, prettyCode, localPort, onlyWays, rtcConfig, loadRelay, batcher, ways, MoveReader, preferH264, tuneSdp, presence, discordOn } from './shared.js';
 const $ = (id) => document.getElementById(id);
 const api = window.reach;
 const SITE = 'https://chemistry7197.github.io/ReachOver/';
-const CAP = { 540: 3e6, 720: 8e6, 1080: 15e6, 1440: 30e6 };
+const keep = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* egal */ } } };
+let set = cleanSet(keep.get('ro-set')), hz = 60; // Bild-Einstellungen, auch während der Weitergabe änderbar
+const wantTop = () => (set.height === 1440 ? 1440 : 1080), wantFps = () => (set.fps || (set.prefer === 'flow' && hz >= 100) ? set.fps || 120 : 60);
+const capNow = { top: 0, fps: 0 }; // womit gerade aufgenommen wird
 let touched = false, sources = [], chosen = null, active = null, sig = null, stream = null, code = '', pending = null, guest = null;
 
 const say = (t) => { $('status').textContent = t; };
@@ -52,22 +56,26 @@ function watchTrack(v) {
   v.onended = () => { if (stream?.getVideoTracks()[0] !== v) return; stop(); fail('Die Weitergabe ist zu Ende, weil das Fenster geschlossen wurde.'); };
 }
 // Aufnahme hängt? Dieselbe Quelle still neu aufnehmen, ohne dass jemand klicken muss.
-async function recapture(sender) {
-  const old = stream?.getVideoTracks()[0], top = quality(); if (!old) return;
-  const fresh = (await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: active.id, maxFrameRate: 60, maxWidth: Math.round(top * 21 / 9), maxHeight: top } } })).getVideoTracks()[0];
-  if (!stream || sender.transport?.state === 'closed') return fresh.stop();
-  old.onended = null; stream.removeTrack(old); stream.addTrack(fresh); watchTrack(fresh);
-  await sender.replaceTrack(fresh); old.stop();
+async function recapture(sender, fps = Math.max(60, capNow.fps)) {
+  const old = stream?.getVideoTracks()[0], top = wantTop(); if (!old) return;
+  const fresh = (await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: active.id, maxFrameRate: fps, maxWidth: Math.round(top * 21 / 9), maxHeight: top } } })).getVideoTracks()[0];
+  if (!stream || stream.getVideoTracks()[0] !== old || sender?.transport?.state === 'closed') return fresh.stop();
+  old.onended = null; stream.removeTrack(old); stream.addTrack(fresh); watchTrack(fresh); Object.assign(capNow, { top, fps });
+  await sender?.replaceTrack(fresh); old.stop(); console.log('Aufnahme neu:', top, fps);
 }
-const quality = () => +$('quality').value || 1080;
+// Übernimmt geänderte Einstellungen sofort, ohne dass der Gast etwas davon merkt
+async function useSet(next, from) {
+  set = cleanSet(next); keep.set('ro-set', set); if (from !== 'hier') panel.show(set);
+  guest?.pilot.change(set); tell(); if (guest?.pc.connectionState === 'connected') stats(guest, true);
+}
 
 async function start() {
   fail(); $('start').disabled = true;
   try {
     active = chosen;
     await api.select({ id: active.id, display: active.display });
-    const top = quality();
-    const video = { frameRate: { ideal: 60, max: 60 }, width: { max: Math.round(top * 21 / 9) }, height: { max: top } };
+    const top = wantTop(), fps = Math.max(60, wantFps()); Object.assign(capNow, { top, fps });
+    const video = { frameRate: { ideal: fps, max: fps }, width: { max: Math.round(top * 21 / 9) }, height: { max: top } };
     const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
     if ($('audio').checked) {
       // Ohne Tonausgabe am PC klappt die Aufnahme mit Ton nicht, dann eben ohne.
@@ -80,10 +88,12 @@ async function start() {
   }
   watchTrack(stream.getVideoTracks()[0]);
   const a = stream.getAudioTracks()[0]; if (a) a.contentHint = 'music';
-  $('setup').hidden = true; $('live').hidden = false; $('list').inert = true; $('reload').disabled = true;
+  $('setup').hidden = true; $('live').hidden = false; $('pick').hidden = true; $('stage').hidden = false; $('stage').append($('tunebox')); $('tune').querySelector('details').open = true; $('tempo-go').hidden = true;
   const boost = () => stream && api.boost().then((t) => t && console.log('Vorrang:', t)).catch(() => {});
   boost(); setTimeout(boost, 8000); showState(); // zweites Mal, weil der Kodierer erst später startet
   openSignal(); loadRelay();
+  // Liefert die schnelle Aufnahme bei diesem Spiel gar nichts? Dann mit der bewährten neu starten und gleich weitermachen.
+  setTimeout(() => { const t = stream?.getVideoTracks()[0]; if (t?.stats?.totalFrames === 0 && pc4.use.tex && ctlState !== 'minimized') api.noPicture(active.id); }, 5000);
 }
 
 // Der Code bleibt gleich, damit Links, QR-Code und gemerkte Geräte weiter funktionieren
@@ -144,13 +154,13 @@ async function accept() {
   await connect(from, name); if (guest?.from === from) guest.keep = $('keep').checked;
 }
 
+const newPilot = (o) => new Pilot({ set, known: keep.get(tempoKey()), ...o });
 let round = 0;
 // Baut die Verbindung auf. Wird auch benutzt, um sie nach einem Stillstand ohne erneutes Fragen neu zu starten.
 async function connect(from, name, pilot, key) {
   const pc = new RTCPeerConnection(rtcConfig()), no = ++round;
   const queue = []; let ready = false, was = false, restarts = 0;
-  const g = (guest = { from, pc, name, prev: null, fb: null, key, pilot: pilot || new Pilot({ maxHeight: quality(), cap: CAP[quality()] }), tell: (m) => sig?.send(from, { ...m, n: no }) });
-  const top = quality();
+  const g = (guest = { from, pc, name, prev: null, fb: null, key, pilot: pilot || newPilot(), tell: (m) => sig?.send(from, { ...m, n: no }) });
   const add = (c) => pc.addIceCandidate(c).catch(() => {});
   const offer = async (restart) => { await pc.setLocalDescription(restart ? await pc.createOffer({ iceRestart: true }) : undefined); g.tell({ t: 'offer', sdp: pc.localDescription.sdp }); };
   g.iceRestart = () => offer(true).catch(console.error);
@@ -179,7 +189,8 @@ async function connect(from, name, pilot, key) {
   ctl.onmessage = (e) => {
     let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.t === 'ping') return ctl.send(JSON.stringify({ t: 'pong', at: m.at }));
-    if (m.t === 'fb') { g.fb = { ...m, at: performance.now() }; return; }
+    if (m.t === 'fb') { g.fb = { ...m, at: performance.now() }; if (m.hz > 20 && m.hz < 1000) hz = m.hz; return; }
+    if (m.t === 'set') return void useSet(m.set, 'gast');
     if (may() && ['focus', 'key', 'btn', 'wheel', 'abs', 'release'].includes(m.t)) api.input(m);
   };
   const push = batcher((c) => g.tell({ t: 'ice', c }));
@@ -207,14 +218,14 @@ async function connect(from, name, pilot, key) {
     if (st === 'disconnected') { lost = Date.now(); api.input({ t: 'release' }); say('Verbindung wackelt, suche neuen Weg …'); clearTimeout(retry); retry = setTimeout(again, 1000); }
     if (st === 'failed') { lost ||= Date.now(); clearTimeout(retry); again(); }
   };
-  const v = stream.getVideoTracks()[0], h0 = v.getSettings().height || top;
-  const tv = pc.addTransceiver(v, { direction: 'sendonly', streams: [stream], sendEncodings: [{ maxBitrate: g.pilot.rate, maxFramerate: 60, priority: 'high', networkPriority: 'high', scaleResolutionDownBy: Math.max(1, h0 / 720) }] });
+  const v = stream.getVideoTracks()[0], h0 = v.getSettings().height || 1080;
+  const tv = pc.addTransceiver(v, { direction: 'sendonly', streams: [stream], sendEncodings: [{ maxBitrate: g.pilot.rate, maxFramerate: g.pilot.fps, priority: 'high', networkPriority: 'high', scaleResolutionDownBy: scaleFor(h0, g.pilot.height) }] });
   g.sender = tv.sender;
   preferH264(tv);
   const a = stream.getAudioTracks()[0];
   if (a) pc.addTransceiver(a, { direction: 'sendonly', streams: [stream] });
   await offer();
-  g.timer = setInterval(() => stats(g), 1000);
+  g.timer = setInterval(() => stats(g).catch(console.error), 1000);
 }
 
 let ctlState = 'off';
@@ -227,10 +238,11 @@ const KINDS = [
 ];
 const kindOf = (s) => (s?.kind === 'window' && !/ - (google chrome|mozilla firefox|microsoft\W*edge|opera|brave|discord|visual studio code)$|^(steam|discord|epic games)/i.test(s.name) && KINDS.find(([, re]) => re.test(s.name || ''))?.[0]) || '';
 function tell() {
-  if (guest?.ctl?.readyState === 'open') guest.ctl.send(JSON.stringify({ t: 'state', s: $('ctl').checked ? ctlState : 'off', game: kindOf(active) }));
+  if (guest?.ctl?.readyState === 'open') guest.ctl.send(JSON.stringify({ t: 'state', s: $('ctl').checked ? ctlState : 'off', game: kindOf(active), set }));
 }
 // Einmal pro Sekunde messen, regeln und bei Stillstand eingreifen
-async function stats(g) {
+async function stats(g, change) {
+  if (change) { if (g.cmd) await apply(g, { ...g.cmd, rate: Math.round(g.pilot.rate), height: g.pilot.height, codec: g.pilot.codec, fps: g.pilot.fps, act: [] }); return; } // sofort nach einer Änderung
   const r = await g.pc.getStats(); if (guest !== g || g.pc.connectionState !== 'connected') return;
   let out, src, pair, far; const all = new Map(); r.forEach((s) => all.set(s.id, s));
   for (const s of all.values()) {
@@ -242,54 +254,61 @@ async function stats(g) {
   if (!out) return;
   const now = { at: performance.now(), frames: src?.frames || 0, enc: out.framesEncoded, encTime: out.totalEncodeTime, bytes: out.bytesSent, fb: g.fb }, p = g.prev; g.prev = now;
   if (!p) return;
-  const sec = (now.at - p.at) / 1000, d = (a, b) => Math.max(0, Math.round((a - b) / sec));
+  const sec = (now.at - p.at) / 1000, d = (a, b) => Math.max(0, Math.round((a < b ? a : a - b) / sec)); // Zähler fangen nach einem Kodierer-Wechsel wieder bei null an
   const old = !g.fb && now.at - g.since > 6000; // Gast mit älterer Version meldet nichts zurück
   const heard = old || !!g.fb && now.at - g.fb.at < 3500, f = g.fb, q = p.fb;
   const fresh = heard && q && f !== q, got = fresh ? f.pk - q.pk : 0, gone = fresh ? Math.max(0, f.lost - q.lost) : 0;
-  const enc = d(now.enc, p.enc), encMs = (now.encTime - p.encTime) / Math.max(1, now.enc - p.enc) * 1000;
+  const enc = d(now.enc, p.enc), encMs = now.enc < p.enc ? now.encTime / Math.max(1, now.enc) * 1000 : (now.encTime - p.encTime) / Math.max(1, now.enc - p.enc) * 1000;
   const relay = pair && [pair.localCandidateId, pair.remoteCandidateId].some((i) => all.get(i)?.candidateType === 'relay');
-  g.pilot.limit(Math.min(CAP[quality()], f?.cell ? 5e6 : relay ? 8e6 : Infinity)); // Handynetz und Ausweichserver schonen
-  if (relay && !g.soft) { g.soft = true; g.pilot.rate = Math.min(g.pilot.rate, 3e6); }
-  const sent = (now.bytes - p.bytes) * 8 / sec;
+  g.pilot.limit(Math.min(wantTop() > 1080 ? 30e6 : g.pilot.goal > 60 ? 25e6 : 15e6, f?.cell ? 5e6 : relay ? 8e6 : Infinity)); // Handynetz und Ausweichserver schonen
+  if (relay && !g.soft) { g.soft = true; if (!set.rate) g.pilot.rate = Math.min(g.pilot.rate, 3e6); }
+  const sent = Math.max(0, now.bytes - p.bytes) * 8 / sec;
   // Keine neue Rückmeldung in dieser Sekunde ist noch kein Stillstand
   const rec = fresh ? f.rec - q.rec : heard ? 1 : 0, dec = fresh ? f.dec - q.dec : heard ? 1 : 0;
   const cmd = g.pilot.tick({
     captured: d(now.frames, p.frames), encoded: enc, received: rec, decoded: dec, minimized: ctlState === 'minimized', heard: heard || now.at - g.since < 4000,
-    gone: fresh ? gone : undefined, loss: fresh ? gone / Math.max(1, got + gone) : old ? far?.fractionLost || 0 : 0, rtt: (pair?.currentRoundTripTime || far?.roundTripTime || 0) * 1000, sent, avail: pair?.availableOutgoingBitrate || 0, target: out.targetBitrate || 0, encMs,
+    gone: fresh ? gone : undefined, loss: fresh ? gone / Math.max(1, got + gone) : old ? far?.fractionLost || 0 : 0, rtt: (pair?.currentRoundTripTime || far?.roundTripTime || 0) * 1000, sent, avail: pair?.availableOutgoingBitrate || 0, target: out.targetBitrate || 0, encMs, hz, fps: g.cmd?.fps,
+    height: out.frameHeight || 0, codec: /VP8/i.test(all.get(out.codecId)?.mimeType) ? 'vp8' : 'h264', max: stream?.getVideoTracks()[0]?.getSettings().height || 0,
   });
+  if (relay && cmd.rate > 15e6) cmd.rate = 15e6; // der Ausweichserver ist für alle da
+  g.cmd = cmd; if (g.pilot.age % 20 === 0) keep.set(tempoKey(), g.pilot.learned());
   await apply(g, cmd);
   const fps = d(now.frames, p.frames) ? `${enc} FPS` : 'Standbild';
   $('s-fps').textContent = `${out.frameHeight || 0}p, ${fps}`;
-  $('s-rate').textContent = (sent / 1e6).toFixed(1) + ' Mbit/s';
-  $('s-enc').textContent = `${out.powerEfficientEncoder ? 'Grafikkarte' : 'Prozessor'}, ${encMs.toFixed(0)} ms`; $('s-enc').title = out.encoderImplementation || '';
+  $('s-rate').textContent = (sent / 1e6).toFixed(1).replace('.', ',') + ' Mbit/s';
+  $('s-enc').textContent = `${out.powerEfficientEncoder ? 'Grafikkarte' : 'Prozessor'}, ${encMs.toFixed(0)} ms`; $('s-src').textContent = `${d(now.frames, p.frames)} FPS`; $('s-enc').title = out.encoderImplementation || '';
   $('s-ping').textContent = Math.round((pair?.currentRoundTripTime || 0) * 1000) + ' ms'; $('s-way').textContent = relay ? 'Ausweichserver' : 'direkt';
-  $('tip').textContent = { pc: 'Dein PC kommt nicht hinterher.', pc30: 'Dein PC ist am Limit. Tipp: Begrenze im Spiel die FPS auf 60.', netz: 'Die Leitung hängt, ich suche einen Weg …', schwach: 'Langsame Leitung, das Bild ist kleiner gestellt.' }[cmd.why] || '';
+  $('tip').textContent = { pc: 'Dein PC kommt nicht hinterher.', pc30: 'Dein PC ist am Limit. Tipp: Begrenze im Spiel die FPS auf 60 oder nimm „Flüssig“.', quelle: 'Das Spiel liefert gerade selbst nur wenige Bilder.', netz: 'Die Leitung hängt, ich suche einen Weg …', schwach: 'Langsame Leitung, das Bild ist kleiner gestellt.' }[cmd.why] || (set.fps === 120 && hz < 100 ? `Der Bildschirm deines Gastes zeigt nur ${Math.round(hz)} Bilder pro Sekunde.` : relay && set.rate > 15e6 ? 'Über den Umweg gehen höchstens 15 Mbit/s.' : '');
   if (g.ctl.readyState === 'open') g.ctl.send(JSON.stringify({ t: 'enc', ms: encMs, why: cmd.why }));
 }
+const scaleFor = (h, to) => (h / to < 1.12 ? 1 : h / to); // fast gleich groß: unverändert lassen, das spart Zeit
+const MIME = { h264: 'video/H264', vp8: 'video/VP8' };
 async function apply(g, cmd) {
   const s = g.sender, par = s.getParameters(), e = par.encodings?.[0]; if (!e) return;
+  // Mehr Bilder oder höhere Auflösung gewünscht, als gerade aufgenommen wird: Aufnahme umstellen
+  const fps = Math.max(60, cmd.fps), top = wantTop();
+  if ((fps !== capNow.fps || top !== capNow.top) && !g.turn) { g.turn = true; await recapture(s, fps).catch((err) => { console.warn('Aufnahme umstellen:', err.message); Object.assign(capNow, { fps, top }); }); g.turn = false; if (guest !== g) return; return apply(g, cmd); }
   const h = stream?.getVideoTracks()[0]?.getSettings().height || 720;
-  let scale = Math.max(1, h / cmd.height); const act = cmd.act;
+  let scale = scaleFor(h, cmd.height); const act = cmd.act;
   if (act.length) console.warn('Eingriff:', act.join(','), cmd.why, JSON.stringify(g.pilot.still));
   if (act.includes('kick')) scale *= 1.15; // andere Größe = Kodierer startet neu
-  if (act.includes('codec')) {
-    const now = e.codec?.mimeType || 'video/H264', next = RTCRtpSender.getCapabilities('video').codecs.find((c) => c.mimeType === (now === 'video/H264' ? 'video/VP8' : 'video/H264'));
-    if (next) e.codec = next;
-  }
-  const key = act.includes('key') || act.includes('codec');
+  const swap = (e.codec?.mimeType || g.mime || MIME.h264) !== MIME[cmd.codec], key = act.includes('key') || swap;
   if (key || act.length || Math.abs(e.maxBitrate / cmd.rate - 1) > 0.05 || Math.abs(e.scaleResolutionDownBy - scale) > 0.01 || e.maxFramerate !== cmd.fps) {
+    if (swap) e.codec = par.codecs.find((c) => c.mimeType === MIME[cmd.codec]); // nur, was beide Seiten können
+    if (swap && !e.codec) { delete e.codec; g.pilot.ban(cmd.codec); }
     e.maxBitrate = cmd.rate; e.scaleResolutionDownBy = scale; e.maxFramerate = cmd.fps;
     par.degradationPreference = 'maintain-framerate-and-resolution'; // der Regler entscheidet, nicht der Browser
     const opt = key ? { encodingOptions: [{ keyFrame: true }] } : undefined;
-    try { await s.setParameters(par, opt); } catch (err) {
-      console.warn('Regler:', err.message); const p2 = s.getParameters(); Object.assign(p2.encodings[0], { maxBitrate: cmd.rate, scaleResolutionDownBy: scale, maxFramerate: cmd.fps }); p2.degradationPreference = 'maintain-framerate'; await s.setParameters(p2).catch(() => {});
+    try { await s.setParameters(par, opt); if (swap && e.codec) g.mime = MIME[cmd.codec]; } catch (err) {
+      console.warn('Regler:', err.message); if (swap) g.pilot.ban(cmd.codec);
+      const p2 = s.getParameters(); Object.assign(p2.encodings[0], { maxBitrate: cmd.rate, scaleResolutionDownBy: scale, maxFramerate: cmd.fps }); p2.degradationPreference = 'maintain-framerate'; await s.setParameters(p2).catch(() => {});
     }
   }
   if (act.includes('recapture')) await recapture(s).catch((err) => console.warn('Neu aufnehmen:', err.message));
   if (act.includes('ice')) g.iceRestart();
   if (act.includes('rebuild') && guest === g) { // Notlösung: Verbindung komplett neu, der Gast bleibt erlaubt
     clearInterval(g.timer); clearInterval(g.timer2); g.pc.onconnectionstatechange = null; g.pc.close(); say('Verbindung wird erneuert …');
-    const fresh = new Pilot({ maxHeight: quality(), cap: CAP[quality()], start: 1.5e6 }); await connect(g.from, g.name, fresh, g.key);
+    const fresh = newPilot({ start: 1.5e6 }); fresh.off = g.pilot.off; await connect(g.from, g.name, fresh, g.key);
   }
 }
 
@@ -305,9 +324,10 @@ function stop() {
   sig?.close(); sig = null;
   stream?.getTracks().forEach((t) => { t.onended = null; t.stop(); }); stream = null;
   api.stop(); showState();
-  $('setup').hidden = false; $('live').hidden = true; $('list').inert = false; $('reload').disabled = false; fail(); loadSources();
+  $('setup').hidden = false; $('live').hidden = true; $('pick').hidden = false; $('stage').hidden = true; $('live').after($('tunebox')); $('tune').querySelector('details').open = false; $('tempo-go').hidden = false; fail(); loadSources();
 }
 
+const panel = drawPanel($('tune'), { change: (s) => useSet(s, 'hier') }); panel.show(set);
 $('dc').checked = discordOn(); $('dc').onchange = () => { discordOn($('dc').checked); showState(); }; showState();
 $('reload').onclick = loadSources; $('start').onclick = start; $('end').onclick = stop;
 $('yes').onclick = accept;
@@ -332,7 +352,27 @@ api.onControlState((s, detail) => {
   if (guest?.pc.connectionState === 'connected') say({ ok: guest.name + ' spielt gerade.', background: 'Steuerung pausiert: Klick wieder ins Spiel, damit ' + guest.name + ' steuern kann.', minimized: 'Dein Spiel ist minimiert. Hol es wieder nach vorne.', gone: 'Das Spielfenster ist zu.', off: guest.name + ' schaut nur zu.' }[s] || '');
 });
 api.hotkey().then((ok) => { if (!ok) $('hk').textContent = 'hier „Weitergabe beenden“ klicken (Tastenkürzel ist belegt)'; });
-loadSources();
+/* ---------- Leistungstest ---------- */
+let pc4 = { use: { gpu: 'strong', tex: false } }; // womit die App gerade läuft
+const tempoKey = () => `ro-tempo-${pc4.use.gpu}${pc4.use.tex ? '-t' : ''}`; // Messwerte gelten nur für diese Grafikkarte
+const card = (s) => (/(NVIDIA|GeForce|Radeon|AMD|Intel|Arc)[^,(]*/i.exec(String(s || '').replace(/ANGLE \(\w+, /, '')) || [''])[0].trim();
+function drawTempo() {
+  const b = pc4.best; $('tempo-r').textContent = b ? `${card(b.card) || 'Dein PC'}: 1080p mit ${b.full.fps} FPS, ${Math.round(b.full.ms)} ms pro Bild.` : '';
+  if (b && !keep.get(tempoKey())) keep.set(tempoKey(), { h264: { 1080: b.full.ms, 720: b.small.ms } });
+}
+async function runTempo() {
+  if (stream) return; $('tempo').hidden = false; $('tempo-p').value = 0; $('tempo-x').focus(); let r;
+  try { r = await api.tempoTest(); } catch (e) { console.warn('Leistungstest:', e.message); }
+  if (r?.restart) return; // startet gleich mit der schnellsten Einstellung neu
+  pc4 = await api.tempo(); drawTempo(); $('tempo').hidden = true; if (r && !r.stopped && !r.best) $('tempo-r').textContent = 'Der Test ging hier nicht. Es läuft mit der Standard-Einstellung.';
+}
+api.onTempo((n, of) => { $('tempo-p').max = of; $('tempo-p').value = n + 0.3; });
+$('tempo-x').onclick = () => { api.tempoStop(); $('tempo').hidden = true; };
+$('tempo-go').onclick = runTempo;
+let first = loadSources(), resumed = false;
+api.tempo().then(async (t) => { pc4 = t; drawTempo(); await first; if (t.fresh && !resumed && !stream && !sources.some(kindOf)) runTempo(); }); // beim ersten Start, aber nie mitten in ein laufendes Spiel
+// Nach einem Neustart dieselbe Weitergabe fortsetzen
+window.resumeShare = async (id) => { resumed = true; await first; const s = sources.find((x) => x.id === id); if (s && !stream) { choose(s); await start(); } };
 // Neue Version: lädt im Hintergrund, dann reicht ein Klick
 function showNews(n) {
   if (!n) return; if (n.state === 'error') { console.warn('Update:', n.text); return byHand(); }

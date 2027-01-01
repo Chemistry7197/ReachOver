@@ -10,7 +10,10 @@ try:
   run(['Xvfb',':77','-screen','0','1280x720x24','-extension','MIT-SHM']);run(['node','test/briefkasten.mjs','9000']);time.sleep(2)
   run(['node_modules/electron/dist/electron','--no-sandbox','--disable-gpu','--remote-debugging-port=9333','.']);time.sleep(5)
   with sync_playwright() as p:
-    h=p.chromium.connect_over_cdp('http://127.0.0.1:9333').contexts[0].pages[0];h.evaluate(HOOK.replace('FORCE','false'));h.locator('.src').first.click();h.click('#start')
+    h=p.chromium.connect_over_cdp('http://127.0.0.1:9333').contexts[0].pages[0];
+    if os.environ.get('SET'): h.evaluate("s=>localStorage.setItem('ro-set',s)",os.environ['SET']);h.reload()
+    else: h.evaluate("localStorage.removeItem('ro-set')");h.reload()
+    h.evaluate(HOOK.replace('FORCE','false'));h.wait_for_selector('.src');time.sleep(1);h.locator('.src').first.click();h.click('#start')
     h.on('console',lambda m:print('   [app]',m.text[:200]) if 'Failed to load' not in m.text and 'Vorrang' not in m.text else None)
     h.wait_for_function("document.getElementById('status').textContent.startsWith('Bereit')")
     b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox','--autoplay-policy=no-user-gesture-required']);g=b.new_context(viewport={'width':1280,'height':720}).new_page()

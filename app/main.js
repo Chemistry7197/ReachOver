@@ -4,23 +4,27 @@ const path = require('path');
 const { Controller, windowsBackend, boostProcesses } = require('./input.js');
 const { Ports } = require('./upnp.js');
 const { Discord } = require('./discord.js');
+const tempo = require('./tempo.js');
 const discord = new Discord();
 const ports = new Ports();
 const DOWNLOAD = 'https://github.com/Chemistry7197/ReachOver/releases/latest/download/ReachOver-Setup.exe';
 
 const TEST = !app.isPackaged && process.env.REACHOVER_TEST;
 const HOTKEY = 'Control+Alt+X';
+const PROBE = tempo.isProbe();
 
 // Bild sofort anzeigen statt puffern, und im Hintergrund nicht drosseln.
 app.commandLine.appendSwitch('force-fieldtrials', 'WebRTC-ForceSendPlayoutDelay/min_ms:0,max_ms:0/');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,WebRtcHideLocalIpsWithMdns');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
+const mode = tempo.apply(); // welche Grafikkarte und Aufnahme auf diesem PC am schnellsten ist
 
 const known = new Map(); // zuletzt angezeigte Quellen
 let win, selected = null, blocker = null, ctl, topTimer, updater, news = null;
 
-if (!TEST && !app.requestSingleInstanceLock()) app.quit();
+if (PROBE) tempo.runProbe();
+else if (!TEST && !app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { win.restore(); win.focus(); } });
 
 function backend() {
@@ -44,6 +48,8 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'host.html'), TEST ? { hash: process.env.REACHOVER_TEST } : {});
 }
 
+// Neu starten, auf Wunsch mit derselben Weitergabe
+function again(more) { const keep = process.argv.slice(1).filter((a) => !/^--(weiter|leistungstest)/.test(a)); app.relaunch({ args: [...keep, ...more] }); app.exit(0); }
 function stopSharing() {
   ctl?.setEnabled(false);
   if (blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; }
@@ -52,7 +58,7 @@ function stopSharing() {
 const fromHost = (e) => e.senderFrame && /\/host\.html(#|$)/.test(e.senderFrame.url);
 const handle = (name, fn) => ipcMain.handle(name, (e, ...a) => { if (!fromHost(e)) throw new Error('nicht erlaubt'); return fn(...a); });
 
-app.whenReady().then(() => {
+if (!PROBE) app.whenReady().then(() => {
   ctl = new Controller(backend(), (s, d) => win?.webContents.send('control-state', s, d));
 
   session.defaultSession.setPermissionRequestHandler((wc, p, cb) => cb(['display-capture', 'media', 'pointerLock', 'fullscreen', 'keyboardLock', 'clipboard-sanitized-write'].includes(p)));
@@ -64,7 +70,7 @@ app.whenReady().then(() => {
   handle('sources', async (pics) => {
     const own = win.getMediaSourceId().split(':')[1];
     const all = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: pics ? { width: 320, height: 180 } : { width: 0, height: 0 }, fetchWindowIcons: false });
-    known.clear(); for (const s of all) known.set(s.id, { id: s.id, name: s.name });
+    if (all.length) known.clear(); for (const s of all) known.set(s.id, { id: s.id, name: s.name });
     const screens = all.filter((s) => s.id.startsWith('screen')).length;
     return all.filter((s) => s.id.split(':')[1] !== own || s.id.startsWith('screen')).map((s, i) => ({
       id: s.id, kind: s.id.startsWith('screen') ? 'screen' : 'window',
@@ -99,6 +105,11 @@ app.whenReady().then(() => {
   handle('news', () => news);
   handle('version', () => app.getVersion());
   handle('update', () => updater?.install() || shell.openExternal(DOWNLOAD));
+  // Leistungstest: probiert die Möglichkeiten in eigenen Prozessen aus, startet danach mit der schnellsten neu
+  handle('tempo', () => tempo.info());
+  handle('tempoTest', async () => { const r = await tempo.test(win, (n, of) => win?.webContents.send('tempo', n, of)); if (r?.restart) again([]); return r; });
+  handle('tempoStop', () => tempo.cancel());
+  handle('noPicture', (id) => { if (!tempo.noPicture()) return false; again(['--weiter=' + String(id).slice(0, 60)]); return true; });
   handle('hotkey', () => globalShortcut.isRegistered(HOTKEY));
   handle('boost', () => {
     const list = app.getAppMetrics();
@@ -113,16 +124,18 @@ app.whenReady().then(() => {
   setInterval(() => { if (ctl.enabled) ctl.check(); }, 100);
 
   createWindow();
+  const on = app.commandLine.getSwitchValue('weiter'); if (on) win.webContents.once('did-finish-load', () => win.webContents.executeJavaScript(`resumeShare(${JSON.stringify(on)})`, true).catch(() => {}));
   if (app.isPackaged && process.platform === 'win32') setTimeout(() => { // erst nach dem Start, damit das Fenster sofort da ist
     try { updater = require('./updater.js')((n) => { news = n; win?.webContents.send('news', n); }); } catch (e) { console.error(e); }
   }, 3000);
   globalShortcut.register(HOTKEY, () => { stopSharing(); win?.webContents.send('panic'); });
 });
 let cleaned = false;
+app.on('child-process-gone', (_e, d) => { if (d.type === 'GPU' && !PROBE && d.reason !== 'clean-exit' && d.reason !== 'killed') tempo.crashed(); });
 app.on('before-quit', (e) => { // Router-Freigaben zurücknehmen, höchstens 1,5 s warten
   if (cleaned || !ports.open.size) return;
   e.preventDefault(); cleaned = true;
   Promise.race([ports.clear(), new Promise((r) => setTimeout(r, 1500))]).then(() => app.quit());
 });
 app.on('will-quit', () => { discord.enable(false); ctl?.release(); globalShortcut.unregisterAll(); });
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => { if (!PROBE) app.quit(); });

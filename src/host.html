@@ -21,14 +21,18 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:14px}dd{te
 .src{position:relative}.src em{position:absolute;left:8px;top:8px;background:var(--go);color:#0b2a1a;font-style:normal;font-weight:700;font-size:12px;border-radius:6px;padding:2px 8px}
 summary{cursor:pointer;font-size:14px;color:var(--dim)}#tlist button{padding:6px 12px;font-size:13px}
 @media(max-width:860px){main{grid-template-columns:1fr 290px}}
+.stage{overflow:auto;display:grid;gap:18px;align-content:start;max-width:620px;padding-right:6px}.stage .tune>h2{display:none}.stage h2{font-size:22px;margin-bottom:4px}
+.stage .presets{grid-template-columns:repeat(4,1fr);gap:8px}.stage .presets button{padding:14px 6px;font-size:15px}.stage .note{font-size:14px}.stage summary{display:none}.stage .fine{grid-template-columns:1fr 1fr 1fr;gap:18px 14px;background:var(--panel);border-radius:14px;padding:18px;margin-top:6px}.stage .wide{grid-column:1/-1}
+#tempo{position:fixed;inset:0;z-index:9;background:var(--bg);display:grid;place-content:center;justify-items:center;gap:16px;text-align:center;padding:24px}#tempo progress{width:280px;height:10px;accent-color:var(--hand)}
 </style></head><body>
+<div id="tempo" role="dialog" aria-labelledby="tempo-t" hidden><h2 id="tempo-t" style="font-size:24px">Ich stelle mich auf deinen PC ein</h2><p class="dim" style="max-width:420px">Dauert etwa 30 Sekunden und passiert nur einmal. Ich probiere aus, womit dein PC das Bild am schnellsten überträgt.</p><progress id="tempo-p" max="1" value="0"></progress><button id="tempo-x">Überspringen</button></div>
 <header><svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M3 29h12c5 0 6-9 11-9" fill="none" stroke="#ffb27a" stroke-width="6" stroke-linecap="round"/><path d="M37 11H27" fill="none" stroke="#8fe0b4" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="20" r="4" fill="#f6eee9"/></svg><h1>Reach Over</h1><span class="sp"></span><button class="main" id="update" hidden></button><button id="join">Bei jemandem mitspielen</button></header>
 <main>
-<section class="left"><div class="row"><h2>Was willst du weitergeben?</h2><button id="reload">Neu laden</button></div><div id="list"></div></section>
+<section class="left" id="pick"><div class="row"><h2>Was willst du weitergeben?</h2><button id="reload">Neu laden</button></div><div id="list"></div></section>
+<section id="stage" class="stage" hidden><div><h2>Bild einstellen</h2><p class="dim">Gilt sofort, auch mitten im Spiel. Dein Gast kann das bei sich genauso ändern.</p></div></section>
 <aside>
   <div id="setup" style="display:grid;gap:16px">
     <p id="hint" class="dim">Wähle links das Fenster deines Spiels. Dein Freund kann dann nur dieses Fenster sehen und steuern.</p>
-    <label>Qualität<select id="quality"><option value="0" selected>Automatisch (empfohlen)</option><option value="540">Sparsam: höchstens 540p</option><option value="720">Höchstens 720p</option><option value="1440">Höchstens 1440p, starker PC</option></select></label>
     <label class="sw"><input type="checkbox" id="audio" checked>PC-Ton mitschicken</label>
     <button class="main" id="start" disabled>Weitergeben</button>
     <details id="trusted" hidden><summary>Gemerkte Geräte</summary><p class="dim" style="font-size:13px;margin:8px 0">Diese Geräte verbinden sich ohne Nachfrage, aber nur solange du weitergibst.</p><div id="tlist" style="display:grid;gap:8px"></div></details>
@@ -44,12 +48,13 @@ summary{cursor:pointer;font-size:14px;color:var(--dim)}#tlist button{padding:6px
     <div id="ask" class="ask pop" hidden><p><b id="who"></b> möchte mitspielen.</p><label class="sw"><input type="checkbox" id="keep">Gerät merken, nicht mehr fragen</label><div><button id="no">Ablehnen</button><button class="main" id="yes">Erlauben</button></div></div>
     <div id="guest" style="display:grid;gap:14px" hidden>
       <label class="sw"><input type="checkbox" id="ctl" checked>Gast darf steuern</label>
-      <dl><dt>Ping</dt><dd id="s-ping">–</dd><dt>Bild</dt><dd id="s-fps">–</dd><dt>Datenrate</dt><dd id="s-rate">–</dd><dt>Kodiert von</dt><dd id="s-enc">–</dd><dt>Weg</dt><dd id="s-way">–</dd></dl>
+      <dl><dt>Ping</dt><dd id="s-ping">–</dd><dt>Bild</dt><dd id="s-fps">–</dd><dt>Aufnahme</dt><dd id="s-src">–</dd><dt>Bitrate</dt><dd id="s-rate">–</dd><dt>Umgewandelt von</dt><dd id="s-enc">–</dd><dt>Weg</dt><dd id="s-way">–</dd></dl>
       <p id="tip" class="dim" style="font-size:13px"></p>
       <button id="kick">Gast trennen</button>
     </div>
     <button class="stop" id="end">Weitergabe beenden</button>
   </div>
+  <section class="tune" id="tunebox"><h2 style="margin-bottom:8px">Bild</h2><div id="tune"></div><p class="dim" style="font-size:13px;margin-top:12px"><span id="tempo-r"></span> <button class="plain" id="tempo-go">Leistung testen</button></p></section>
   <p id="error" class="err" role="alert"></p>
   <label class="sw foot" style="font-weight:400"><input type="checkbox" id="dc">In Discord anzeigen</label>
   <p class="dim" style="font-size:13px">Sofort alles stoppen: <kbd id="hk">Strg + Alt + X</kbd></p>

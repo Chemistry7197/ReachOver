@@ -31,13 +31,13 @@ try {
     }
   }); }).listen('\\\\?\\pipe\\discord-ipc-0');
   for (const n of ['erster', 'zweiter']) {
-    t0 = Date.now(); const k = run(exe, ['--remote-debugging-port=9445']);
+    t0 = Date.now(); const k = run(exe, ['--remote-debugging-port=9445', '--ohne-test']);
     await until('Start', async () => (await (await fetch('http://127.0.0.1:9445/json')).json()).some((x) => x.title === 'Reach Over' && x.url.includes('host.html')), 90000);
     const c = await chromium.connectOverCDP('http://127.0.0.1:9445'); await c.contexts()[0].pages()[0].waitForSelector('.src');
     console.log(n, 'Start bis bedienbar:', Date.now() - t0, 'ms'); await c.close(); k.kill(); await sleep(2500);
   }
   t0 = Date.now();
-  run(exe, ['--remote-debugging-port=9444']);
+  run(exe, ['--remote-debugging-port=9444', '--ohne-test']);
   const cdp = await until('App-Start', () => chromium.connectOverCDP('http://127.0.0.1:9444'), 90000);
   host = await until('App-Fenster', () => cdp.contexts()[0].pages().find((p) => p.url().includes('host.html')));
   console.log('App offen nach', Date.now() - t0, 'ms');

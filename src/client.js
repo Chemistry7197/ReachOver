@@ -1,4 +1,5 @@
 import { LAYOUTS, drawPad } from './pad.js';
+import { drawPanel } from './panel.js';
 import { Signal, randomId } from './signal.js';
 import { guestKeys, proof } from './trust.js';
 import { Gamepads } from './gamepad.js';
@@ -102,7 +103,7 @@ function onCtl(e) {
   if (m.t === 'trust' && typeof m.id === 'string') guestKeys.set(room, { id: m.id, key: m.key });
   if (m.t === 'pong') rtt = performance.now() - m.at;
   if (m.t === 'enc') { encMs = m.ms; why = m.why || ''; }
-  if (m.t === 'state') { hostState = m.s; if (m.game && !chosenPad) setLayout(m.game); hint(); }
+  if (m.t === 'state') { hostState = m.s; if (m.game && !chosenPad) setLayout(m.game); if (m.set) { panel.show(m.set); $('tunebox').hidden = false; } hint(); }
 }
 function hint() {
   if (stage.hidden) return;
@@ -116,7 +117,7 @@ function hint() {
 
 function show() {
   presence('play'); tries = 0; store.set('ro-last', room); $('joinview').hidden = true; stage.hidden = false; setMode(mode); setTouch(TOUCH);
-  clearInterval(timer); timer = setInterval(stats, 1000); gamepads.start(); if (gamepads.name) padOn(gamepads.name);
+  clearInterval(timer); timer = setInterval(stats, 1000); measureHz(); setTimeout(measureHz, 8000); gamepads.start(); if (gamepads.name) padOn(gamepads.name);
   if (TOUCH) { $('bar').classList.add('away'); $('menu').hidden = $('quick').hidden = false; $('mode').hidden = true; $('esc').hidden = true; }
 }
 let dropped = false; // Handy war gesperrt oder App im Hintergrund
@@ -134,13 +135,18 @@ function end(text, lost) {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && dropped && done && guestKeys.get(room)) { dropped = false; $('form').requestSubmit(); } });
 
+// Wie viele Bilder pro Sekunde kann dieser Bildschirm zeigen?
+let hz = 60; function measureHz() {
+  const t = []; const f = (x) => { t.push(x); if (t.length < 50) return requestAnimationFrame(f); const d = t.slice(1).map((v, i) => v - t[i]).sort((a, b) => a - b)[20]; if (d > 1) hz = Math.round(1000 / d); }; requestAnimationFrame(f);
+}
+
 async function stats() {
   if (!pc) return;
   if (ctl?.readyState === 'open') ctl.send(JSON.stringify({ t: 'ping', at: performance.now() }));
   const r = await pc.getStats(); let v, pair; const all = new Map(); r.forEach((s) => all.set(s.id, s));
   for (const s of all.values()) { if (s.type === 'inbound-rtp' && s.kind === 'video') v = s; if (s.type === 'transport' && s.selectedCandidatePairId) pair = all.get(s.selectedCandidatePairId); }
   if (!v) return;
-  send({ t: 'fb', rec: v.framesReceived || 0, dec: v.framesDecoded || 0, pk: v.packetsReceived || 0, lost: v.packetsLost || 0, cell: navigator.connection?.type === 'cellular' || undefined });
+  send({ t: 'fb', rec: v.framesReceived || 0, dec: v.framesDecoded || 0, pk: v.packetsReceived || 0, lost: v.packetsLost || 0, cell: navigator.connection?.type === 'cellular' || undefined, hz });
   const p = prev; prev = v; if (!p) return;
   const per = (k, n) => (v[k] - p[k]) / Math.max(1, v[n] - p[n]) * 1000;
   const buf = per('jitterBufferDelay', 'jitterBufferEmittedCount'), dec = per('totalDecodeTime', 'framesDecoded');
@@ -149,7 +155,7 @@ async function stats() {
   const total = net + encMs + buf + dec, fps = Math.round((v.framesDecoded - p.framesDecoded) / Math.max(0.5, (v.timestamp - p.timestamp) / 1000));
   const relay = pair && [pair.localCandidateId, pair.remoteCandidateId].some((i) => all.get(i)?.candidateType === 'relay');
   window.reachStats = { net, encMs, buf, dec, total, fps, lost: v.packetsLost, w: v.frameWidth, h: v.frameHeight, codec: all.get(v.codecId)?.mimeType, why };
-  const note = { still: 'Bild steht still', netz: 'Leitung hängt', pc: 'PC überlastet', pc30: 'PC am Limit', gast: 'Gerät kommt nicht mit', schwach: 'schwache Leitung' }[why];
+  const note = { still: 'Bild steht still', netz: 'Leitung hängt', pc: 'PC überlastet', pc30: 'PC am Limit', gast: 'Gerät kommt nicht mit', quelle: 'Spiel ruckelt', schwach: 'schwache Leitung' }[why];
   $('stats').textContent = `${Math.round(total)} ms · ${why === 'still' ? '' : fps + ' FPS · '}${v.frameHeight || 0}p${relay ? ' · Umweg' : ''}${note ? ' · ' + note : ''}`;
   $('stats').title = `Netz ${net.toFixed(0)} ms, Kodieren ${encMs.toFixed(0)} ms, Puffer ${buf.toFixed(0)} ms, Dekodieren ${dec.toFixed(0)} ms. Spiel und Monitor kommen dazu.`;
   // Steht das Bild, obwohl Daten kommen: Anzeige anstoßen
@@ -202,10 +208,10 @@ stage.addEventListener('mousedown', (e) => {
 addEventListener('mouseup', (e) => btn(e.button, false));
 stage.addEventListener('contextmenu', (e) => e.preventDefault());
 stage.addEventListener('wheel', (e) => {
-  e.preventDefault(); if (!locked() && mode === 'game') return;
+  if (e.target.closest?.('#tune')) return; e.preventDefault(); if (!locked() && mode === 'game') return;
   const s = (d) => (Math.abs(d) < 1 ? 0 : Math.sign(d) * 120); send({ t: 'wheel', x: s(e.deltaX), y: s(e.deltaY) });
 }, { passive: false });
-document.addEventListener('pointerlockchange', () => { if (!locked()) releaseAll(); $('bar').classList.toggle('away', locked() || (TOUCH && $('bar').classList.contains('away'))); hint(); });
+document.addEventListener('pointerlockchange', () => { if (!locked()) releaseAll(); else $('tune').hidden = true; $('bar').classList.toggle('away', locked() || (TOUCH && $('bar').classList.contains('away'))); hint(); });
 
 /* Tastatur */
 const active = () => !stage.hidden && (locked() || mode === 'pointer');
@@ -216,6 +222,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) relea
 addEventListener('pagehide', () => { if (!done) { dropped = !stage.hidden; end(''); } });
 
 /* Leiste */
+const panel = drawPanel($('tune'), { change: (s) => send({ t: 'set', set: s }) }); // gilt sofort auch beim Freund
+if (TOUCH) $('tunebox').append($('tune')); // am Handy im Optionen-Menü, am PC als eigenes Feld
+$('picture').onclick = () => { $('tune').hidden = !$('tune').hidden; $('picture').blur(); };
 function setMode(m) { mode = m; $('mode').textContent = m === 'game' ? 'Maus: Spiel' : 'Maus: Zeiger'; $('quick').textContent = m === 'game' ? 'Menü antippen' : 'Zurück zu den Tasten'; if (m === 'pointer' && locked()) document.exitPointerLock(); if (TOUCH) setTouch(m === 'game'); hint(); }
 $('mode').onclick = () => { setMode(mode === 'game' ? 'pointer' : 'game'); $('mode').blur(); };
 $('full').onclick = async () => {
