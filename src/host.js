@@ -1,5 +1,5 @@
 import { Signal } from './signal.js';
-import { newCode, prettyCode, localPort, onlyWays, rtcConfig, relayForm, batcher, ways, MoveReader, preferH264, tuneSdp, presence, discordOn } from './shared.js';
+import { newCode, prettyCode, localPort, onlyWays, rtcConfig, loadRelay, batcher, ways, MoveReader, preferH264, tuneSdp, presence, discordOn } from './shared.js';
 const $ = (id) => document.getElementById(id);
 const api = window.reach;
 const SITE = 'https://chemistry7197.github.io/ReachOver/';
@@ -63,7 +63,7 @@ async function start() {
   const a = stream.getAudioTracks()[0]; if (a) a.contentHint = 'music';
   $('setup').hidden = true; $('live').hidden = false; $('list').inert = true; $('reload').disabled = true;
   api.boost(); showState();
-  openSignal();
+  openSignal(); loadRelay();
 }
 
 function openSignal() {
@@ -73,7 +73,7 @@ function openSignal() {
     local: localPort(), only: onlyWays(), onMessage: (from, m) => { if (sig === s) onSignal(from, m); },
     onState: (n) => { if (sig === s && !guest && !pending) say(n ? READY : 'Vermittlung weg, verbinde neu …'); },
   }));
-  setTimeout(() => { if (sig === s && !s.up) say('Keine Verbindung zur Vermittlung. (' + s.report + ')'); }, 12000);
+  setTimeout(() => { if (sig === s && !s.up) { console.warn(s.report); say('Kein Internet? Ich versuche es weiter …'); }; }, 12000);
 }
 const READY = 'Bereit. Schick deinem Freund den Link oder den Code.';
 
@@ -103,6 +103,8 @@ async function accept() {
   if (!pending) return;
   const { from, timer } = pending, name = $('who').textContent;
   clearTimeout(timer); pending = null; $('ask').hidden = true;
+  say('Verbinde mit ' + name + ' …');
+  await loadRelay(); if (!stream || guest) return;
   const pc = new RTCPeerConnection(rtcConfig());
   const queue = []; let ready = false, was = false, restarts = 0;
   const g = (guest = { from, pc, name, prev: null, tell: (m) => sig?.send(from, m) });
@@ -141,11 +143,11 @@ async function accept() {
   // Bei Aussetzern neuen Weg suchen statt gleich aufzugeben
   let lost = 0, retry;
   const t0 = Date.now();
-  const giveUp = async (text) => { if (guest === g) { const w = await ways(pc); dropGuest(text + ' (' + w + ')', w); } };
+  const giveUp = async (text) => { if (guest === g) { const w = await ways(pc); console.warn(text, w); dropGuest(text, w); } };
   const again = () => { if (guest === g && pc.connectionState !== 'connected' && restarts < 4) { restarts++; offer(true).catch(console.error); retry = setTimeout(again, 5000); } };
   g.timer2 = setInterval(() => {
     if (pc.connectionState === 'connected') return;
-    if (was ? Date.now() - lost > 20000 : Date.now() - t0 > 25000) giveUp(was ? 'Verbindung verloren.' : 'Eure Netze lassen keine Direktverbindung zu. Hilfe: Weitergabe beenden und „Keine Verbindung möglich?“ öffnen.');
+    if (was ? Date.now() - lost > 20000 : Date.now() - t0 > 25000) giveUp(was ? 'Verbindung verloren.' : 'Das hat nicht geklappt.');
   }, 500);
   pc.onconnectionstatechange = () => {
     if (guest !== g) return;
@@ -228,7 +230,6 @@ api.onControlState((s, detail) => {
 });
 api.hotkey().then((ok) => { if (!ok) $('hk').textContent = 'hier „Weitergabe beenden“ klicken (Tastenkürzel ist belegt)'; });
 loadSources();
-relayForm($('relay'));
 fetch(SITE + 'version.json', { cache: 'no-store' }).then((r) => r.json()).then(({ version }) => {
   const n = (v) => String(v).split('.').reduce((a, x) => a * 1000 + +x, 0);
   api.version().then((v) => { if (n(version) > n(v)) { $('update').hidden = false; $('update').textContent = `Version ${version} holen`; } });

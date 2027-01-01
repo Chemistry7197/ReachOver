@@ -15,7 +15,7 @@ Gib ein laufendes Spiel an einen Freund weiter: Er sieht es im Browser und steue
 - `src/signal.js` Vermittlung: läuft Ende-zu-Ende-verschlüsselt über mehrere Server gleichzeitig (Supabase, ntfy, EMQX, HiveMQ); zwei davon brauchen nur normales HTTPS
 - Bild, Ton und Eingaben laufen direkt zwischen beiden PCs (WebRTC, verschlüsselt)
 - `app/upnp.js` bittet den Router, den Anschluss während der Weitergabe durchzulassen, und nimmt das am Ende zurück
-- Klappt keine Direktverbindung, kann einer von beiden unter „Keine Verbindung möglich?“ einen eigenen TURN-Server eintragen
+- Klappt keine Direktverbindung, springt automatisch ein Ausweichserver ein. Den Zugang liefert `server/relay` (Supabase Edge Function, Geheimnisse `TURN_USER` und `TURN_PASS`)
 
 ```
 npm install

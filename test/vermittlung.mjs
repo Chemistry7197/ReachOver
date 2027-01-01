@@ -16,6 +16,18 @@ for (const way of ['supabase', 'ntfy', 'emqx', 'hivemq']) {
 }
 await b.close();
 }
+for (const [browser, type] of [['Chrome', chromium], ['Safari', webkit]]) { // Ausweichserver: nur über ihn verbinden
+  const b = await type.launch(), p = await b.newPage(); await p.goto('https://chemistry7197.github.io/ReachOver/');
+  const r = await p.evaluate(async () => {
+    const { iceServers } = await (await fetch('https://avysqgezyzopczzwodjo.supabase.co/functions/v1/relay')).json(); if (!iceServers.length) return { fehlt: 'Zugangsdaten noch nicht eingetragen' };
+    const c = { iceServers, iceTransportPolicy: 'relay' }, a = new RTCPeerConnection(c), z = new RTCPeerConnection(c), t = performance.now(), err = [];
+    a.onicecandidateerror = (e) => err.push(e.errorCode + ' ' + e.errorText); a.onicecandidate = (e) => e.candidate && z.addIceCandidate(e.candidate); z.onicecandidate = (e) => e.candidate && a.addIceCandidate(e.candidate);
+    const d = a.createDataChannel('x'), open = new Promise((k) => { d.onopen = () => k(true); setTimeout(() => k(false), 12000); });
+    await a.setLocalDescription(); await z.setRemoteDescription(a.localDescription); await z.setLocalDescription(); await a.setRemoteDescription(z.localDescription);
+    return { ok: await open, ms: Math.round(performance.now() - t), err: [...new Set(err)].slice(0, 3) };
+  });
+  console.log('Ausweichserver', browser, JSON.stringify(r)); if (!r.ok) console.log('::warning::Ausweichserver geht nicht'); await b.close();
+}
 { // Alte gespeicherte Seite muss sich selbst erneuern und den Code behalten
   const fs = await import('node:fs'); const html = fs.readFileSync('web/index.html', 'utf8'), v = JSON.parse(fs.readFileSync('web/version.json'));
   const b = await chromium.launch(), p = await b.newPage(); let n = 0;

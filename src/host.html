@@ -26,7 +26,6 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:14px}dd{te
     <label>Qualität<select id="quality"><option value="720">Schnell: 720p, für WLAN</option><option value="1080" selected>Ausgewogen: 1080p</option><option value="1440">Scharf: 1440p, schnelles Internet</option></select></label>
     <label class="sw"><input type="checkbox" id="audio" checked>PC-Ton mitschicken</label>
     <button class="main" id="start" disabled>Weitergeben</button>
-    <details id="relay"><summary>Keine Verbindung möglich?</summary><div style="display:grid;gap:10px;padding-top:10px"><p class="dim">Manche Netze lassen zwei PCs nicht direkt zueinander. Dann hilft ein Ausweichserver (TURN), zum Beispiel mit einem kostenlosen Konto bei expressturn.com. Es reicht, wenn einer von euch die Daten hier einträgt.</p><label>Adresse<input name="url" placeholder="turn:beispiel.de:3478" spellcheck="false"></label><label>Benutzer<input name="user" autocomplete="off" spellcheck="false"></label><label>Kennwort<input name="pass" type="password" autocomplete="off"></label></div></details>
   </div>
   <div id="live" style="display:grid;gap:16px" hidden>
     <div><p class="dim">Dein Code</p><div class="code" id="code"></div></div>

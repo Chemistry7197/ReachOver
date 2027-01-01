@@ -2,17 +2,18 @@
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // ohne 0/O und 1/I
 
 const STUN = { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] };
-const save = { get: () => { try { return JSON.parse(localStorage.getItem('ro-relay')) || null; } catch { return null; } }, set: (v) => { try { localStorage.setItem('ro-relay', JSON.stringify(v)); } catch { /* privat */ } } };
-// Eigener Ausweichserver (TURN), falls jemand einen eingetragen hat. Einer von beiden reicht.
-export const relay = save;
-export function rtcConfig() {
-  const r = save.get();
-  return { iceServers: r?.url ? [STUN, { urls: r.url, username: r.user || '', credential: r.pass || '' }] : [STUN], bundlePolicy: 'max-bundle', iceCandidatePoolSize: 1 };
+// Ausweichserver: springt von selbst ein, wenn zwei Netze keine Direktverbindung zulassen.
+// Die App holt den Zugang automatisch, niemand muss etwas eintragen.
+const RELAY = 'https://avysqgezyzopczzwodjo.supabase.co/functions/v1/relay';
+let relay = [], got = 0;
+export async function loadRelay() {
+  if (Date.now() - got < 600000) return;
+  try {
+    const { iceServers } = await (await fetch(RELAY, { cache: 'no-store', signal: AbortSignal.timeout(5000) })).json();
+    if (Array.isArray(iceServers)) { relay = iceServers; got = relay.length ? Date.now() : 0; }
+  } catch { /* dann nur direkt */ }
 }
-export function relayForm(root) {
-  const f = Object.fromEntries(['url', 'user', 'pass'].map((k) => [k, root.querySelector(`[name=${k}]`)])), r = save.get() || {};
-  for (const k in f) { f[k].value = r[k] || ''; f[k].onchange = () => { let url = f.url.value.trim(); if (url && !/^turns?:/.test(url)) url = f.url.value = 'turn:' + url; save.set(url ? { url, user: f.user.value.trim(), pass: f.pass.value.trim() } : null); }; }
-}
+export const rtcConfig = () => ({ iceServers: [STUN, ...relay], bundlePolicy: 'max-bundle', iceCandidatePoolSize: 1 });
 export const localPort = () => +(/signal=(\d{2,5})/.exec(location.hash) || [])[1] || 0; // nur für Tests
 export const onlyWays = () => (/wege=([a-z,]+)/.exec(location.hash) || [])[1] || ''; // nur für Tests
 

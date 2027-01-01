@@ -14,12 +14,13 @@ try:
     for mit in (False,True):
       g=b.new_context().new_page()
       g.add_init_script("const a=RTCPeerConnection.prototype.setLocalDescription;const O=RTCPeerConnection;window.RTCPeerConnection=function(c){return new O({...c,iceTransportPolicy:'relay'})};window.RTCPeerConnection.prototype=O.prototype;")
+      srv=[{'urls':'turn:'+ip+':3478','username':'test','credential':'geheim'}] if mit else []
+      g.route('**/functions/v1/relay',lambda r,_=None,x=srv:r.fulfill(json={'iceServers':x},headers={'Access-Control-Allow-Origin':'*'}))
       g.goto('file://'+R+'/web/index.html#signal=9000');t=time.time()
-      if mit: g.click('summary');g.fill('[name=url]',ip+':3478');g.fill('[name=user]','test');g.fill('[name=pass]','geheim')
       g.fill('#code',h.inner_text('#code'));g.fill('#name','R');g.click('#go');h.wait_for_selector('#ask:not([hidden])');h.click('#yes')
       try: g.wait_for_selector('#stage:not([hidden])',timeout=40000 if mit else 32000);time.sleep(3);print('mit Ausweichserver' if mit else 'ohne','-> verbunden',round(time.time()-t-3,1),'s |',g.inner_text('#stats'))
       except Exception: 
-        print('mit' if mit else 'ohne Ausweichserver','-> nicht verbunden |',g.inner_text('#msg'),'| Hilfe offen:',g.evaluate("document.getElementById('relay').open"));g.screenshot(path='/tmp/noway.png')
+        print('mit' if mit else 'ohne Ausweichserver','-> nicht verbunden |',g.inner_text('#msg'));g.screenshot(path='/tmp/noway.png')
       g.close();time.sleep(1)
 finally:
   for q in procs[::-1]: q.terminate()

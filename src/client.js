@@ -1,5 +1,5 @@
 import { Signal, randomId } from './signal.js';
-import { cleanCode, prettyCode, localPort, onlyWays, rtcConfig, relayForm, batcher, ways, packMove, presence } from './shared.js';
+import { cleanCode, prettyCode, localPort, onlyWays, rtcConfig, loadRelay, batcher, ways, packMove, presence } from './shared.js';
 const $ = (id) => document.getElementById(id);
 const video = $('video'), stage = $('stage');
 const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -33,9 +33,9 @@ $('form').onsubmit = (e) => {
   video.play().catch(() => {}); // Klick nutzen, damit später Ton abgespielt werden darf
   let asked = false; answered = false; window.reachT0 = performance.now();
   const s = (sig = new Signal(code, randomId(), { local: localPort(), only: onlyWays(), onMessage: (from, m) => { if (sig === s && from === 'host') onSignal(m); }, onState: (n) => { if (sig === s && n && !answered && !asked) { asked = true; s.send('host', { t: 'hello', name }, 12); } } }));
-  wait = setTimeout(() => end(s.up ? 'Dein Freund antwortet nicht. Hat er die neueste Version (1.2), und steht da „Bereit“? (' + s.report + ')' : 'Keine Verbindung zur Vermittlung. (' + s.report + ')'), 15000);
+  wait = setTimeout(() => { console.warn(s.report); end(s.up ? 'Dein Freund ist nicht da. Er muss Reach Over offen haben und auf „Weitergeben“ geklickt haben.' : 'Kein Internet? Prüfe deine Verbindung und versuch es nochmal.'); }, 15000);
 };
-relayForm($('relay'));
+loadRelay();
 
 const queue = []; let ready = false, answered = false;
 async function onSignal(m) {
@@ -48,7 +48,7 @@ async function onSignal(m) {
   if (m.t === 'ice' && Array.isArray(m.c)) { for (const c of m.c) { if (ready) pc.addIceCandidate(c).catch(() => {}); else queue.push(c); } return; }
   if (m.t !== 'offer') return;
   answered = true; clearTimeout(wait);
-  if (!pc) build();
+  if (!pc) { const mine = sig; await loadRelay(); if (sig !== mine) return; if (!pc) build(); }
   const c = pc;
   try {
     await c.setRemoteDescription({ type: 'offer', sdp: m.sdp });
@@ -58,9 +58,8 @@ async function onSignal(m) {
   } catch (e) { console.error(e); if (pc === c && c.connectionState === 'new') end('Dein Browser konnte das Bild nicht aufbauen. Probier Chrome oder Edge.'); }
 }
 async function noWay() {
-  const w = pc ? await ways(pc) : '';
-  end(`Gefunden und erlaubt, aber eure Netze lassen keine Direktverbindung zu. Schaltet VPNs aus, probiert ein anderes Netz oder nehmt den Ausweichserver unten. (${w})`);
-  $('relay').open = true;
+  if (pc) console.warn('Wege:', await ways(pc));
+  end('Das hat nicht geklappt. Tippe nochmal auf „Verbinden“. Hilft das nicht, geht beide ins selbe WLAN.');
 }
 function build() {
   msg('Erlaubt. Bild wird aufgebaut …');
